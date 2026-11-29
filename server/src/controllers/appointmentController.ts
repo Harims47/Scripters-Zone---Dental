@@ -39,7 +39,14 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
 
   // 1. Fetch direct appointments
   const directAppts = await prisma.appointment.findMany({
-    include: { visit: true },
+    include: {
+      visit: {
+        include: {
+          consultation: true,
+          queueEntry: true
+        }
+      }
+    },
     orderBy: [{ date: 'asc' }, { time: 'asc' }]
   });
 
@@ -54,16 +61,30 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     },
     include: {
       doctor: true,
-      visit: true,
+      visit: {
+        include: {
+          consultation: true,
+          queueEntry: true
+        }
+      },
       treatmentPlanItem: {
         include: {
           catalogItem: true,
-          completedVisit: true,
+          completedVisit: {
+            include: {
+              consultation: true,
+              queueEntry: true
+            }
+          },
           treatmentPlan: {
             include: {
               patient: {
                 include: {
                   visits: {
+                    include: {
+                      consultation: true,
+                      queueEntry: true
+                    },
                     orderBy: { createdAt: 'desc' },
                     take: 5
                   }
@@ -81,7 +102,19 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   const directPatientIds = Array.from(new Set(directAppts.map(a => a.patientId).filter(Boolean)));
 
   const [patients, staffList] = await Promise.all([
-    prisma.patient.findMany({ where: { id: { in: directPatientIds } } }),
+    prisma.patient.findMany({
+      where: { id: { in: directPatientIds } },
+      include: {
+        visits: {
+          include: {
+            consultation: true,
+            queueEntry: true
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 5
+        }
+      }
+    }),
     prisma.staff.findMany() // Load all staff members to resolve doctors accurately
   ]);
 
@@ -93,9 +126,42 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   // Map Direct Appointments
   for (const a of directAppts) {
     const pt = patientMap.get(a.patientId);
-    const doc = a.providerId ? staffMap.get(a.providerId) : null;
-    const isVisitCompleted = (a as any).visit?.status === 'COMPLETED';
+    const linkedVisit = (a as any).visit;
+    // Fallback: match visit on same date if not directly linked by appointmentId
+    const sameDateVisit = pt?.visits?.find((v: any) => {
+      const vDateStr = v.visitDate
+        ? new Date(v.visitDate).toISOString().split('T')[0]
+        : (v.createdAt ? new Date(v.createdAt).toISOString().split('T')[0] : '');
+      return vDateStr === a.date;
+    });
+    const fallbackVisit = linkedVisit || sameDateVisit || pt?.visits?.[0];
+
+    const resolvedDoctorId =
+      a.providerId ||
+      linkedVisit?.doctorId ||
+      linkedVisit?.consultation?.doctorId ||
+      linkedVisit?.queueEntry?.assignedDoctorId ||
+      fallbackVisit?.doctorId ||
+      fallbackVisit?.consultation?.doctorId ||
+      fallbackVisit?.queueEntry?.assignedDoctorId ||
+      null;
+
+    const doc = resolvedDoctorId ? staffMap.get(resolvedDoctorId) : null;
+    const isVisitCompleted =
+      linkedVisit?.status === 'COMPLETED' ||
+      fallbackVisit?.status === 'COMPLETED' ||
+      a.status === 'Completed';
     const computedStatus = isVisitCompleted ? 'Completed' : (a.status || 'Scheduled');
+
+    // Self-heal appointment.providerId in DB if missing so database remains consistent
+    if (!a.providerId && resolvedDoctorId) {
+      prisma.appointment.update({
+        where: { id: a.id },
+        data: { providerId: resolvedDoctorId }
+      }).catch(() => {});
+    }
+
+    const doctorName = doc?.name || (resolvedDoctorId ? 'Assigned Doctor' : (isVisitCompleted ? 'Attending Doctor' : 'Unassigned Doctor'));
 
     unified.push({
       id: a.id,
@@ -105,9 +171,9 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       patientName: pt?.name || 'Unknown Patient',
       patientPhone: pt?.phone || '-',
       patient: pt || { name: 'Unknown Patient', phone: '-' },
-      doctorId: a.providerId || null,
-      providerId: a.providerId || null,
-      doctorName: doc?.name || 'Unassigned Doctor',
+      doctorId: resolvedDoctorId,
+      providerId: resolvedDoctorId,
+      doctorName: doctorName,
       date: a.date,
       time: a.time || '10:00 AM',
       type: a.type || 'Consultation',
@@ -134,20 +200,13 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       null;
 
     const docObj = resolvedDocId ? staffMap.get(resolvedDocId) : null;
-    const doctorName = docObj?.name || s.doctor?.name || 'Unassigned Doctor';
+    const doctorName = docObj?.name || s.doctor?.name || (resolvedDocId ? 'Assigned Doctor' : 'Unassigned Doctor');
 
     const dateObj = s.plannedDate || s.nextSittingDate || s.actualDate || s.createdAt;
     const dateStr = dateObj ? new Date(dateObj).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
     
-    let timeStr = '10:00 AM';
-    if (s.plannedDate) {
-      const hours = new Date(s.plannedDate).getHours();
-      const mins = new Date(s.plannedDate).getMinutes();
-      const ampm = hours >= 12 ? 'PM' : 'AM';
-      const formattedH = hours % 12 || 12;
-      const formattedM = mins < 10 ? `0${mins}` : mins;
-      timeStr = `${formattedH}:${formattedM} ${ampm}`;
-    }
+    // Consultation sittings do not record an appointment time slot - set empty to avoid random/synthetic times
+    const timeStr = '';
 
     const sittingLabel = `Sitting ${s.sittingNumber}${s.stage ? ` • ${s.stage}` : ''}`;
 

@@ -154,7 +154,7 @@ export function AppointmentsPage() {
           patientName: a.patientName || a.patient?.name || 'Unknown',
           patientPhone: a.patientPhone || a.patient?.phone || '-',
           date: a.date,
-          time: a.time || '10:00 AM',
+          time: a.source === 'CLINICAL_SITTING' ? '' : (a.time || ''),
           doctorId: a.doctorId || a.providerId || null,
           doctorName: a.doctorName || '',
           type: a.type || 'Consultation',
@@ -299,7 +299,9 @@ export function AppointmentsPage() {
       cell: ({ row }) => (
         <div>
           <div className="text-slate-900 font-medium">{row.original.date}</div>
-          <div className="text-xs text-slate-500">{row.original.time}</div>
+          {row.original.time && row.original.time.trim() !== '' && row.original.time !== '-' && row.original.source !== 'CLINICAL_SITTING' && (
+            <div className="text-xs text-slate-500">{row.original.time}</div>
+          )}
         </div>
       )
     },
@@ -567,9 +569,9 @@ export function AppointmentsPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                {activeItem.source === 'CLINICAL_SITTING' ? (
                   <div className="space-y-2">
-                    <label className="text-sm font-semibold text-slate-700">Date<span className="text-rose-500 ml-1">*</span></label>
+                    <label className="text-sm font-semibold text-slate-700">Planned Date<span className="text-rose-500 ml-1">*</span></label>
                     <div className="relative">
                       <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                       <Input
@@ -578,24 +580,40 @@ export function AppointmentsPage() {
                         value={activeItem.date || ''}
                         onChange={e => setActiveItem(prev => ({ ...prev, date: e.target.value }))}
                         readOnly={drawerMode === 'view'}
-                        min={new Date().toISOString().split('T')[0]}
                       />
                     </div>
                   </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-semibold text-slate-700">Time<span className="text-rose-500 ml-1">*</span></label>
-                    <div className="relative">
-                      <Clock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                      <Input
-                        type="time"
-                        className="pl-9 bg-white rounded-xl focus-visible:ring-teal-500"
-                        value={activeItem.time ? activeItem.time.replace(/ (AM|PM)/, '') : ''} // basic mock time handling
-                        onChange={e => setActiveItem(prev => ({ ...prev, time: e.target.value }))}
-                        readOnly={drawerMode === 'view'}
-                      />
+                ) : (
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <label className="text-sm font-semibold text-slate-700">Date<span className="text-rose-500 ml-1">*</span></label>
+                      <div className="relative">
+                        <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                        <Input
+                          type="date"
+                          className="pl-9 bg-white rounded-xl focus-visible:ring-teal-500"
+                          value={activeItem.date || ''}
+                          onChange={e => setActiveItem(prev => ({ ...prev, date: e.target.value }))}
+                          readOnly={drawerMode === 'view'}
+                          min={new Date().toISOString().split('T')[0]}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-sm font-semibold text-slate-700">Time<span className="text-rose-500 ml-1">*</span></label>
+                      <div className="relative">
+                        <Clock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                        <Input
+                          type="time"
+                          className="pl-9 bg-white rounded-xl focus-visible:ring-teal-500"
+                          value={activeItem.time ? activeItem.time.replace(/ (AM|PM)/, '') : ''} // basic mock time handling
+                          onChange={e => setActiveItem(prev => ({ ...prev, time: e.target.value }))}
+                          readOnly={drawerMode === 'view'}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
                 {activeItem.source === 'CLINICAL_SITTING' ? (
                   <div className="space-y-2">

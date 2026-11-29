@@ -320,6 +320,17 @@ export const assignDoctor = async (req: Request, res: Response, next: NextFuncti
         data: { doctorId, status: 'WITH_DOCTOR' }
       });
 
+      if (queueEntry.visit?.appointmentId) {
+        try {
+          await tx.appointment.update({
+            where: { id: queueEntry.visit.appointmentId },
+            data: { providerId: doctorId }
+          });
+        } catch {
+          // Non-blocking if appointment record does not exist
+        }
+      }
+
       const updatedQueue = await tx.queueEntry.update({
         where: { id },
         data: {
