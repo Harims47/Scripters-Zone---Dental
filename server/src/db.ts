@@ -290,6 +290,143 @@ export async function probeDatabaseConnectivity(): Promise<DatabaseProbeResult> 
   }
 }
 
+let schemaSyncPromise: Promise<void> | null = null;
+
+/**
+ * Auto-ensures newer schema columns and tables exist for zero-downtime, self-healing deployments
+ * (especially on managed cloud hosts like GoDaddy Airo where interactive prisma migrations are not executed on container boot).
+ */
+export function syncDatabaseSchema(): Promise<void> {
+  if (schemaSyncPromise) {
+    return schemaSyncPromise;
+  }
+
+  schemaSyncPromise = (async () => {
+    const safeExecute = async (sql: string, desc: string) => {
+      try {
+        await pool.query(sql);
+        console.log(`[Database Schema Sync] Applied: ${desc}`);
+      } catch (err: any) {
+        // Common safe-to-ignore MySQL error codes:
+        // 1060 / ER_DUP_FIELDNAME: Duplicate column name
+        // 1050 / ER_TABLE_EXISTS_ERROR: Table already exists
+        // 1061 / ER_DUP_KEYNAME: Duplicate key name
+        // 1022: Can't write; duplicate key in table
+        // 1826: Duplicate foreign key constraint
+        const code = String(err.cause?.code || err.code || err.errno || '');
+        const msg = String(err.cause?.message || err.message || '');
+        if (
+          code === '1060' ||
+          code === '1050' ||
+          code === '1061' ||
+          code === '1022' ||
+          code === '1826' ||
+          code === 'ER_DUP_FIELDNAME' ||
+          code === 'ER_TABLE_EXISTS_ERROR' ||
+          msg.includes('Duplicate column name') ||
+          msg.includes('already exists') ||
+          msg.includes('Duplicate key name') ||
+          msg.includes('Duplicate foreign key')
+        ) {
+          // Normal idempotent skip
+          return;
+        }
+        console.warn(`[Database Schema Sync] Notice on ${desc}: ${msg} (code: ${code})`);
+      }
+    };
+
+    // 1. Patient.alternatePhone
+    await safeExecute(
+      'ALTER TABLE `Patient` ADD COLUMN `alternatePhone` VARCHAR(191) NULL',
+      'Patient.alternatePhone column'
+    );
+
+    // 2. TreatmentPlanItem.toothNumbers
+    await safeExecute(
+      'ALTER TABLE `TreatmentPlanItem` ADD COLUMN `toothNumbers` VARCHAR(191) NULL',
+      'TreatmentPlanItem.toothNumbers column'
+    );
+
+    // 3. TreatmentSession.doctorId
+    await safeExecute(
+      'ALTER TABLE `TreatmentSession` ADD COLUMN `doctorId` VARCHAR(191) NULL',
+      'TreatmentSession.doctorId column'
+    );
+
+    // 4. Visit.auditAmount
+    await safeExecute(
+      'ALTER TABLE `Visit` ADD COLUMN `auditAmount` DOUBLE NULL',
+      'Visit.auditAmount column'
+    );
+
+    // 5. Create DentalLab table if not exists
+    await safeExecute(
+      `CREATE TABLE IF NOT EXISTS \`DentalLab\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`name\` VARCHAR(191) NOT NULL,
+        \`contactPerson\` VARCHAR(191) NULL,
+        \`phone\` VARCHAR(191) NULL,
+        \`email\` VARCHAR(191) NULL,
+        \`address\` TEXT NULL,
+        \`color\` VARCHAR(191) NOT NULL DEFAULT '#0D9488',
+        \`notes\` TEXT NULL,
+        \`isActive\` TINYINT(1) NOT NULL DEFAULT 1,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+      'DentalLab table'
+    );
+
+    // 6. Create LabRequest table if not exists
+    await safeExecute(
+      `CREATE TABLE IF NOT EXISTS \`LabRequest\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`labId\` VARCHAR(191) NOT NULL,
+        \`patientId\` VARCHAR(191) NOT NULL,
+        \`treatmentPlanItemId\` VARCHAR(191) NULL,
+        \`visitId\` VARCHAR(191) NULL,
+        \`doctorId\` VARCHAR(191) NULL,
+        \`workType\` VARCHAR(191) NOT NULL,
+        \`toothNumbers\` VARCHAR(191) NULL,
+        \`shade\` VARCHAR(191) NULL,
+        \`sentDate\` DATETIME(3) NULL,
+        \`expectedDeliveryDate\` DATETIME(3) NULL,
+        \`receivedDate\` DATETIME(3) NULL,
+        \`status\` VARCHAR(191) NOT NULL DEFAULT 'Order to Send',
+        \`instructions\` TEXT NULL,
+        \`cost\` DOUBLE NULL DEFAULT 0,
+        \`receivedNotes\` TEXT NULL,
+        \`sentBy\` VARCHAR(191) NULL,
+        \`labTechnicianName\` VARCHAR(191) NULL,
+        \`labTechnicianPhone\` VARCHAR(191) NULL,
+        \`receivedBy\` VARCHAR(191) NULL,
+        \`deliveredBy\` VARCHAR(191) NULL,
+        \`deliveryPhone\` VARCHAR(191) NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        INDEX \`LabRequest_labId_idx\`(\`labId\`),
+        INDEX \`LabRequest_patientId_idx\`(\`patientId\`),
+        INDEX \`LabRequest_treatmentPlanItemId_idx\`(\`treatmentPlanItemId\`),
+        INDEX \`LabRequest_status_idx\`(\`status\`),
+        PRIMARY KEY (\`id\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+      'LabRequest table'
+    );
+
+    // 7. Ensure LabRequest columns and nullable types (if table was created under an earlier draft)
+    await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `sentBy` VARCHAR(191) NULL', 'LabRequest.sentBy');
+    await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `labTechnicianName` VARCHAR(191) NULL', 'LabRequest.labTechnicianName');
+    await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `labTechnicianPhone` VARCHAR(191) NULL', 'LabRequest.labTechnicianPhone');
+    await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `receivedBy` VARCHAR(191) NULL', 'LabRequest.receivedBy');
+    await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `deliveredBy` VARCHAR(191) NULL', 'LabRequest.deliveredBy');
+    await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `deliveryPhone` VARCHAR(191) NULL', 'LabRequest.deliveryPhone');
+    await safeExecute('ALTER TABLE `LabRequest` MODIFY COLUMN `sentDate` DATETIME(3) NULL', 'LabRequest.sentDate nullable');
+  })();
+
+  return schemaSyncPromise;
+}
+
 // Pre-warm and verify database connection on server boot
 probeDatabaseConnectivity()
   .then(async (diag) => {
@@ -299,15 +436,8 @@ probeDatabaseConnectivity()
         `[Database] Active Database: "${diag.activeDb}" | Connected User: "${diag.activeUser}" | Host: "${dbConfig.host}:${dbConfig.port}" | Total Tables: ${diag.tableCount} (Source: ${dbConfig.source || 'env'})`
       );
     }
-    // Auto-ensure auditAmount column exists on Visit table for seamless Airo hosting deployments
-    try {
-      await prisma.$executeRawUnsafe(
-        'ALTER TABLE `Visit` ADD COLUMN `auditAmount` DOUBLE NULL'
-      );
-      console.log('[Database] Schema sync: `auditAmount` column verified on Visit table.');
-    } catch {
-      // Ignore if column already exists (MySQL error 1060 / ER_DUP_FIELDNAME)
-    }
+    // Auto-ensure schema synchronization on startup
+    await syncDatabaseSchema();
   })
   .catch((err) => {
     // Sanitized diagnostic logging - never expose credentials

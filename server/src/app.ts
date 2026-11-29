@@ -9,7 +9,7 @@ dotenv.config();
 dotenv.config({ path: path.resolve(process.cwd(), 'server/.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
-import { validateDatabaseConfig, probeDatabaseConnectivity, dbConfig } from './db';
+import { validateDatabaseConfig, probeDatabaseConnectivity, dbConfig, syncDatabaseSchema } from './db';
 import { validateJwtSecret } from './config/authConfig';
 
 // Fail-closed validation at startup
@@ -201,6 +201,13 @@ async function boot() {
 
   if (process.env.INIT_HEAD_DOCTOR_ONCE === 'true') {
     await runFirstAdminBootstrap();
+  }
+
+  // Ensure database schema synchronization (columns, new tables) before accepting traffic or starting queue
+  try {
+    await syncDatabaseSchema();
+  } catch (err: any) {
+    console.warn('[Startup Schema Sync] Non-blocking schema sync notice:', err.message);
   }
 
   const server = app.listen(port, '0.0.0.0', () => {
