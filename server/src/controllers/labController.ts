@@ -2,44 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { generateCSV, generateXLSX, generatePDF, ExportColumn } from '../services/exportService';
 
-const DEFAULT_LABS = [
-  {
-    name: 'DentCraft Ceramics',
-    contactPerson: 'Mr. Suresh (Senior Ceramicist)',
-    phone: '9876543210',
-    email: 'info@dentcraftceramics.com',
-    address: 'No. 14, Anna Nagar 2nd Avenue, Chennai',
-    color: '#0D9488', // Teal
-    notes: 'Specializes in Zirconia crowns, porcelain veneers, and layered bridges'
-  },
-  {
-    name: 'Apex Precision Dental Lab',
-    contactPerson: 'Mr. Rajesh (CAD/CAM Technician)',
-    phone: '9841234567',
-    email: 'orders@apexprecisionlab.com',
-    address: 'Plot 45, Industrial Estate, Guindy, Chennai',
-    color: '#2563EB', // Royal Blue
-    notes: 'Digital CAD/CAM milled crowns, titanium custom abutments, and implant prosthetics'
-  },
-  {
-    name: 'SmileLine Prosthetics',
-    contactPerson: 'Mr. Anand (Chief Prosthetist)',
-    phone: '9789012345',
-    email: 'support@smilelineprosthetics.com',
-    address: 'Old No. 8, Kilpauk Garden Road, Chennai',
-    color: '#9333EA', // Purple
-    notes: 'Cast partial dentures, flexible dentures, complete dentures, and night guards'
-  },
-  {
-    name: 'OrthoTech & Aligners Lab',
-    contactPerson: 'Dr. K. Swaminathan',
-    phone: '9884567890',
-    email: 'swami@orthotechlab.com',
-    address: '7th Cross St, Shastri Nagar, Adyar, Chennai',
-    color: '#EA580C', // Orange
-    notes: 'Clear aligners, Hawley retainers, twin block and functional orthodontic appliances'
-  }
-];
+
 
 /**
  * Get all active dental labs with aggregated order statistics
@@ -50,17 +13,6 @@ export const getLabs = async (req: Request, res: Response, next: NextFunction) =
       where: { isActive: true },
       orderBy: { name: 'asc' }
     });
-
-    // Auto-seed default labs if clinic has no labs registered yet
-    if (labs.length === 0) {
-      for (const def of DEFAULT_LABS) {
-        await prisma.dentalLab.create({ data: def });
-      }
-      labs = await prisma.dentalLab.findMany({
-        where: { isActive: true },
-        orderBy: { name: 'asc' }
-      });
-    }
 
     // Ensure unique labs by name (prevent accidental duplicate accordions)
     const seenNames = new Set<string>();
