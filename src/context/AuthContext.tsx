@@ -28,6 +28,12 @@ export function computeEffectivePermissions(role: ClinicRole, staffPermissions?:
       set.delete('Reports');
     }
 
+    // Invariant: Lab is strictly hidden for Duty Doctor, Appointments is enabled
+    if (role === 'Duty Doctor') {
+      set.delete('Lab');
+      set.add('Appointments');
+    }
+
     if (role === 'Head Doctor') {
       set.add('Staff Management');
       set.add('Dashboard');

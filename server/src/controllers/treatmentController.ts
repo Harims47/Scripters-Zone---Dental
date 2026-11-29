@@ -158,6 +158,7 @@ export const addTreatmentPlanItem = async (
 
     const targetStatus = status || "Planned";
     const isDirectCompleted = targetStatus === "Completed";
+    const creatorDoctorId = (req.user as any)?.staffId || (req.user as any)?.id || null;
 
     // 2. Multi-tooth creation (Single procedure with multiple associated teeth)
     if (toothNumbers !== undefined && toothNumbers !== null) {
@@ -222,6 +223,7 @@ export const addTreatmentPlanItem = async (
               status: s === 1 && isDirectCompleted ? "Completed" : "Planned",
               actualDate: s === 1 && isDirectCompleted ? new Date() : null,
               plannedDate: null,
+              doctorId: creatorDoctorId,
               visitId:
                 s === 1 && isDirectCompleted ? completedVisitId || null : null,
               clinicalNotes: null,
@@ -248,7 +250,7 @@ export const addTreatmentPlanItem = async (
               ).trim(),
               toothNumbers: teethString,
               shade: labRequest.shade ? String(labRequest.shade).trim() : null,
-              sentDate: new Date(),
+              sentDate: null,
               expectedDeliveryDate: labRequest.expectedDeliveryDate
                 ? new Date(labRequest.expectedDeliveryDate)
                 : null,
@@ -256,7 +258,7 @@ export const addTreatmentPlanItem = async (
                 ? String(labRequest.instructions).trim()
                 : null,
               cost: isNaN(parsedCost) ? 0 : parsedCost,
-              status: "Sent",
+              status: "Order to Send",
             },
           });
         }
@@ -312,6 +314,7 @@ export const addTreatmentPlanItem = async (
             status: s === 1 && isDirectCompleted ? "Completed" : "Planned",
             actualDate: s === 1 && isDirectCompleted ? new Date() : null,
             plannedDate: null,
+            doctorId: creatorDoctorId,
             visitId:
               s === 1 && isDirectCompleted ? completedVisitId || null : null,
             clinicalNotes: null,
@@ -338,7 +341,7 @@ export const addTreatmentPlanItem = async (
             ).trim(),
             toothNumbers: validatedToothNumbersStr,
             shade: labRequest.shade ? String(labRequest.shade).trim() : null,
-            sentDate: new Date(),
+            sentDate: null,
             expectedDeliveryDate: labRequest.expectedDeliveryDate
               ? new Date(labRequest.expectedDeliveryDate)
               : null,
@@ -346,7 +349,7 @@ export const addTreatmentPlanItem = async (
               ? String(labRequest.instructions).trim()
               : null,
             cost: isNaN(parsedCost) ? 0 : parsedCost,
-            status: "Sent",
+            status: "Order to Send",
           },
         });
       }
@@ -593,18 +596,18 @@ export const updateTreatmentPlanItem = async (
               workType: effectiveWorkType,
               toothNumbers: effectiveTeeth,
               shade: labRequest.shade ? String(labRequest.shade).trim() : null,
-              sentDate: new Date(),
+              sentDate: null,
               expectedDeliveryDate: labRequest.expectedDeliveryDate ? new Date(labRequest.expectedDeliveryDate) : null,
               instructions: labRequest.instructions ? String(labRequest.instructions).trim() : null,
               cost: 0,
-              status: 'Sent'
+              status: 'Order to Send'
             }
           });
         }
       } else if (labRequest === null || (typeof labRequest === 'object' && !labRequest.labId)) {
         // User removed the lab link
         await prisma.labRequest.deleteMany({
-          where: { treatmentPlanItemId: itemId, status: 'Sent' }
+          where: { treatmentPlanItemId: itemId }
         });
       }
     }
@@ -662,6 +665,9 @@ export const deleteTreatmentPlanItem = async (
           });
       }
     }
+
+    // Delete any associated lab requests for this procedure
+    await prisma.labRequest.deleteMany({ where: { treatmentPlanItemId: itemId } });
 
     await prisma.treatmentPlanItem.delete({ where: { id: itemId } });
     return res.json({ message: "Item deleted successfully" });
@@ -800,7 +806,11 @@ export const updateTreatmentSitting = async (
         : null;
     if (followUpInstructions !== undefined)
       updateData.followUpInstructions = followUpInstructions;
-    if (doctorId !== undefined) updateData.doctorId = doctorId;
+    if (doctorId !== undefined) {
+      updateData.doctorId = doctorId;
+    } else if (!session.doctorId) {
+      updateData.doctorId = (req.user as any)?.staffId || (req.user as any)?.id || null;
+    }
     if (visitId !== undefined) updateData.visitId = visitId;
     if (status !== undefined) updateData.status = status;
 
@@ -896,7 +906,7 @@ export const completeTreatmentSitting = async (
         status: "Completed",
         actualDate: new Date(),
         visitId: visitId || session.visitId,
-        doctorId: doctorId || session.doctorId,
+        doctorId: doctorId || session.doctorId || (req.user as any)?.staffId || (req.user as any)?.id || null,
         workPerformed: workPerformed || session.workPerformed,
         clinicalNotes:
           clinicalNotes !== undefined ? clinicalNotes : session.clinicalNotes,
@@ -1000,6 +1010,7 @@ export const rescheduleTreatmentSitting = async (
         plannedDate: new Date(plannedDate),
         status: "Planned",
         clinicalNotes: updatedNotes,
+        doctorId: session.doctorId || (req.user as any)?.staffId || (req.user as any)?.id || null,
       },
       include: {
         doctor: { select: { id: true, name: true, role: true } },

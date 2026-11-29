@@ -687,20 +687,31 @@ model LabRequest {
   patientId            String
   patient              Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
   treatmentPlanItemId  String?
-  treatmentPlanItem    TreatmentPlanItem? @relation(fields: [treatmentPlanItemId], references: [id], onDelete: SetNull)
+  treatmentPlanItem    TreatmentPlanItem? @relation(fields: [treatmentPlanItemId], references: [id], onDelete: Cascade)
   visitId              String?
   visit                Visit?             @relation(fields: [visitId], references: [id], onDelete: SetNull)
   doctorId             String?
   workType             String             // e.g. "Zirconia Crown", "PFM Bridge", "Cast Partial Denture", "Aligners"
   toothNumbers         String?            // e.g. "14", "11, 12, 13", "General"
   shade                String?            // e.g. "A1", "A2", "B1", "BL2"
-  sentDate             DateTime           @default(now())
+  sentDate             DateTime?
   expectedDeliveryDate DateTime?
   receivedDate         DateTime?
-  status               String             @default("Sent") // "Sent" | "In Progress" | "Received" | "Delivered" | "Cancelled"
+  status               String             @default("Order to Send") // "Order to Send" | "Sent" | "In Progress" | "Received" | "Delivered" | "Cancelled"
   instructions         String?            @db.Text
   cost                 Float?             @default(0)
   receivedNotes        String?            @db.Text
+
+  // Send tracking details
+  sentBy               String?            // Staff / Receptionist who sent to lab
+  labTechnicianName    String?            // Recipient / Technician name at lab
+  labTechnicianPhone   String?            // Recipient / Technician phone number
+
+  // Receive tracking details
+  receivedBy           String?            // Clinic staff who received
+  deliveredBy          String?            // Delivery person / technician who gave
+  deliveryPhone        String?            // Delivery person's phone number
+
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
 

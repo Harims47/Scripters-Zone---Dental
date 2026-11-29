@@ -39,6 +39,7 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
 
   // 1. Fetch direct appointments
   const directAppts = await prisma.appointment.findMany({
+    include: { visit: true },
     orderBy: [{ date: 'asc' }, { time: 'asc' }]
   });
 
@@ -53,11 +54,22 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     },
     include: {
       doctor: true,
+      visit: true,
       treatmentPlanItem: {
         include: {
           catalogItem: true,
+          completedVisit: true,
           treatmentPlan: {
-            include: { patient: true }
+            include: {
+              patient: {
+                include: {
+                  visits: {
+                    orderBy: { createdAt: 'desc' },
+                    take: 5
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -67,11 +79,10 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
 
   // Collect patient IDs to batch load patient info for direct appointments
   const directPatientIds = Array.from(new Set(directAppts.map(a => a.patientId).filter(Boolean)));
-  const directDoctorIds = Array.from(new Set(directAppts.map(a => a.providerId).filter(Boolean) as string[]));
 
   const [patients, staffList] = await Promise.all([
     prisma.patient.findMany({ where: { id: { in: directPatientIds } } }),
-    prisma.staff.findMany({ where: { id: { in: directDoctorIds } } })
+    prisma.staff.findMany() // Load all staff members to resolve doctors accurately
   ]);
 
   const patientMap = new Map<string, any>(patients.map(p => [p.id, p]));
@@ -83,6 +94,8 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   for (const a of directAppts) {
     const pt = patientMap.get(a.patientId);
     const doc = a.providerId ? staffMap.get(a.providerId) : null;
+    const isVisitCompleted = (a as any).visit?.status === 'COMPLETED';
+    const computedStatus = isVisitCompleted ? 'Completed' : (a.status || 'Scheduled');
 
     unified.push({
       id: a.id,
@@ -100,7 +113,7 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       type: a.type || 'Consultation',
       procedureName: a.type || 'Consultation',
       sittingInfo: null,
-      status: a.status || 'Scheduled',
+      status: computedStatus,
       notes: a.notes || '',
       photoUrl: a.photoUrl,
       createdAt: a.createdAt
@@ -110,9 +123,18 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   // Map Clinical Sittings marked while consulting
   for (const s of sittings) {
     const pt = s.treatmentPlanItem?.treatmentPlan?.patient;
-    const doc = s.doctor;
     const procName = s.treatmentPlanItem?.catalogItem?.name || 'Clinical Treatment';
     const teethTag = s.treatmentPlanItem?.toothNumbers ? ` (#${s.treatmentPlanItem.toothNumbers})` : '';
+
+    // Resolve the exact doctor who created / performed the sitting
+    const resolvedDocId = s.doctorId ||
+      s.visit?.doctorId ||
+      s.treatmentPlanItem?.completedVisit?.doctorId ||
+      pt?.visits?.find((v: any) => v.doctorId)?.doctorId ||
+      null;
+
+    const docObj = resolvedDocId ? staffMap.get(resolvedDocId) : null;
+    const doctorName = docObj?.name || s.doctor?.name || 'Unassigned Doctor';
 
     const dateObj = s.plannedDate || s.nextSittingDate || s.actualDate || s.createdAt;
     const dateStr = dateObj ? new Date(dateObj).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
@@ -130,9 +152,13 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     const sittingLabel = `Sitting ${s.sittingNumber}${s.stage ? ` • ${s.stage}` : ''}`;
 
     let apptStatus = 'Scheduled';
-    if (s.status === 'Completed') apptStatus = 'Completed';
-    else if (s.status === 'In Progress') apptStatus = 'In Progress';
-    else if (s.status === 'Cancelled') apptStatus = 'Cancelled';
+    if (s.status === 'Completed' || (s.visit && s.visit.status === 'COMPLETED')) {
+      apptStatus = 'Completed';
+    } else if (s.status === 'In Progress' || (s.visit && ['IN_PROGRESS', 'WITH_DOCTOR'].includes(s.visit.status))) {
+      apptStatus = 'In Progress';
+    } else if (s.status === 'Cancelled' || (s.visit && s.visit.status === 'CANCELLED')) {
+      apptStatus = 'Cancelled';
+    }
 
     unified.push({
       id: s.id,
@@ -142,9 +168,9 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       patientName: pt?.name || 'Unknown Patient',
       patientPhone: pt?.phone || '-',
       patient: pt || { name: 'Unknown Patient', phone: '-' },
-      doctorId: s.doctorId || null,
-      providerId: s.doctorId || null,
-      doctorName: doc?.name || 'Attending Doctor',
+      doctorId: resolvedDocId || null,
+      providerId: resolvedDocId || null,
+      doctorName: doctorName,
       date: dateStr,
       time: timeStr,
       type: procName,
@@ -183,8 +209,14 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   }
 
   // Doctor filter
-  if (doctor && doctor !== 'all-doctors') {
-    filtered = filtered.filter(u => u.doctorId === doctor || u.providerId === doctor || u.doctorName === doctor);
+  if (doctor && doctor !== 'all-doctors' && doctor !== 'all') {
+    const docQuery = doctor.toLowerCase();
+    filtered = filtered.filter(u =>
+      u.doctorId === doctor ||
+      u.providerId === doctor ||
+      u.doctorName === doctor ||
+      u.doctorName.toLowerCase().includes(docQuery)
+    );
   }
 
   // Date filter
@@ -239,7 +271,13 @@ export const getAppointments = async (req: Request, res: Response, next: NextFun
     const limit = isAll ? undefined : (parseInt(req.query.limit as string) || 10);
     const skip = isAll ? undefined : (page - 1) * (limit as number);
 
-    const allRecords = await buildUnifiedAppointments(req.query);
+    const query: any = { ...req.query };
+    // For Duty Doctor, if no doctor filter was explicitly requested, default to their own doctor profile
+    if ((req.user as any)?.role === 'Duty Doctor' && !query.doctor) {
+      query.doctor = (req.user as any).staffId || (req.user as any).username;
+    }
+
+    const allRecords = await buildUnifiedAppointments(query);
     const totalRecords = allRecords.length;
 
     const paginated = skip !== undefined && limit !== undefined
@@ -362,7 +400,11 @@ export const updateAppointment = async (req: Request, res: Response, next: NextF
 export const exportAppointments = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const format = ((req.query.format as string) || 'csv').toLowerCase();
-    const appointments = await buildUnifiedAppointments(req.query);
+    const query: any = { ...req.query };
+    if ((req.user as any)?.role === 'Duty Doctor' && !query.doctor) {
+      query.doctor = (req.user as any).staffId || (req.user as any).username;
+    }
+    const appointments = await buildUnifiedAppointments(query);
 
     const flatData = appointments.map(a => ({
       source: a.sourceLabel,

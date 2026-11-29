@@ -316,6 +316,7 @@ export function QueuePage() {
                                     normalizedStatus === 'ready for payment' ||
                                     normalizedStatus === 'dispensing' ||
                                     normalizedStatus === 'payment';
+        const isCompleted = normalizedStatus === 'completed' || normalizedStatus === 'paid';
 
         if (!canManageClinical) {
           return <span className="text-slate-400 text-xs">—</span>;
@@ -331,7 +332,7 @@ export function QueuePage() {
           );
         }
 
-        if (isReadyForReception) {
+        if (isReadyForReception || isCompleted) {
           return (
             <Button
               size="sm"
@@ -445,7 +446,9 @@ export function QueuePage() {
                     <span>Edit Treatment Plan — {editTreatmentRow.name}</span>
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
                       <Lock className="w-3 h-3 text-amber-700" />
-                      Fee Locked (Patient at Reception)
+                      {editTreatmentRow.status === 'Completed' || editTreatmentRow.status === 'Paid'
+                        ? 'Fee Locked (Completed Visit)'
+                        : 'Fee Locked (Patient at Reception)'}
                     </span>
                   </DialogTitle>
                   <DialogDescription className="text-xs text-slate-500">

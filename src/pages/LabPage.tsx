@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -36,7 +37,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
-  ChevronsRight
+  ChevronsRight,
+  Send
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { DentalLab, LabRequest } from '../types/domain';
@@ -69,10 +71,11 @@ function getPageNumbers(currentPage: number, totalPages: number): (number | stri
 }
 
 export function LabPage() {
+  const { currentUser } = useAuth();
   const [labs, setLabs] = useState<DentalLab[]>([]);
   const [requests, setRequests] = useState<LabRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLabId, setSelectedLabId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'Received'>('all');
 
   // Accordion open state for each lab (by lab.id)
@@ -91,11 +94,11 @@ export function LabPage() {
       setExporting(true);
       const query = new URLSearchParams();
       query.set('format', format);
-      if (labId) query.set('labId', labId);
-      if (searchQuery) query.set('search', searchQuery);
+      const targetLabId = labId || (selectedLabId !== 'all' ? selectedLabId : undefined);
+      if (targetLabId) query.set('labId', targetLabId);
       if (statusFilter && statusFilter !== 'all') query.set('status', statusFilter);
 
-      const targetLab = labId ? labs.find((l) => l.id === labId) : null;
+      const targetLab = targetLabId ? labs.find((l) => l.id === targetLabId) : null;
       const baseFilename = targetLab
         ? `${targetLab.name.toLowerCase().replace(/[^a-z0-9]/g, '_')}_orders`
         : 'dental_lab_orders';
@@ -124,11 +127,29 @@ export function LabPage() {
   });
   const [savingLab, setSavingLab] = useState(false);
 
+  // Send modal state
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [activeRequestToSend, setActiveRequestToSend] = useState<LabRequest | null>(null);
+  const [sendFormData, setSendFormData] = useState({
+    sentBy: '',
+    labTechnicianName: '',
+    labTechnicianPhone: '',
+    sentDate: new Date().toISOString().split('T')[0],
+    expectedDeliveryDate: '',
+    instructions: ''
+  });
+  const [savingSend, setSavingSend] = useState(false);
+
   // Receive modal state
   const [isReceiveModalOpen, setIsReceiveModalOpen] = useState(false);
   const [activeRequestToReceive, setActiveRequestToReceive] = useState<LabRequest | null>(null);
-  const [receivedDate, setReceivedDate] = useState(new Date().toISOString().split('T')[0]);
-  const [receivedNotes, setReceivedNotes] = useState('');
+  const [receiveFormData, setReceiveFormData] = useState({
+    receivedBy: '',
+    deliveredBy: '',
+    deliveryPhone: '',
+    receivedDate: new Date().toISOString().split('T')[0],
+    receivedNotes: ''
+  });
   const [savingReceive, setSavingReceive] = useState(false);
 
   // Fetch labs and requests
@@ -157,35 +178,15 @@ export function LabPage() {
     fetchData();
   }, []);
 
-  // Filter requests based on search query and status filter
+  // Filter requests based on status filter
   const filteredRequests = useMemo(() => {
     return requests.filter((r) => {
       // Status filter
       if (statusFilter === 'pending' && r.status === 'Received') return false;
       if (statusFilter === 'Received' && r.status !== 'Received') return false;
-
-      // Search query filter
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      const patientName = r.patient?.name?.toLowerCase() || '';
-      const patientPhone = r.patient?.phone?.toLowerCase() || '';
-      const workType = r.workType.toLowerCase();
-      const tooth = r.toothNumbers?.toLowerCase() || '';
-      const shade = r.shade?.toLowerCase() || '';
-      const labName = r.lab?.name?.toLowerCase() || '';
-      const instructions = r.instructions?.toLowerCase() || '';
-
-      return (
-        patientName.includes(q) ||
-        patientPhone.includes(q) ||
-        workType.includes(q) ||
-        tooth.includes(q) ||
-        shade.includes(q) ||
-        labName.includes(q) ||
-        instructions.includes(q)
-      );
+      return true;
     });
-  }, [requests, searchQuery, statusFilter]);
+  }, [requests, statusFilter]);
 
   // Deduplicate labs by name to guarantee only ONE accordion per lab
   const uniqueLabs = useMemo(() => {
@@ -197,6 +198,12 @@ export function LabPage() {
       return true;
     });
   }, [labs]);
+
+  // Filter labs according to selected lab filter
+  const displayedLabs = useMemo(() => {
+    if (selectedLabId === 'all') return uniqueLabs;
+    return uniqueLabs.filter((l) => l.id === selectedLabId);
+  }, [uniqueLabs, selectedLabId]);
 
   // Aggregate stats
   const stats = useMemo(() => {
@@ -282,23 +289,61 @@ export function LabPage() {
     }
   };
 
+  // Open Send modal
+  const handleOpenSend = (req: LabRequest) => {
+    setActiveRequestToSend(req);
+    setSendFormData({
+      sentBy: req.sentBy || currentUser?.name || '',
+      labTechnicianName: req.labTechnicianName || req.lab?.contactPerson || '',
+      labTechnicianPhone: req.labTechnicianPhone || req.lab?.phone || '',
+      sentDate: req.sentDate ? req.sentDate.split('T')[0] : new Date().toISOString().split('T')[0],
+      expectedDeliveryDate: req.expectedDeliveryDate ? req.expectedDeliveryDate.split('T')[0] : '',
+      instructions: req.instructions || ''
+    });
+    setIsSendModalOpen(true);
+  };
+
+  // Confirm send to lab
+  const handleConfirmSend = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!activeRequestToSend) return;
+    try {
+      setSavingSend(true);
+      await api.post(`/api/labs/requests/${activeRequestToSend.id}/send`, sendFormData);
+      toast.success('Lab order dispatched successfully');
+      setIsSendModalOpen(false);
+      setActiveRequestToSend(null);
+      fetchData();
+    } catch (err: any) {
+      console.error("Failed to dispatch order to lab:", err);
+      toast.error(
+        (err as any)?.data?.error || err?.message || "Failed to dispatch order to lab"
+      );
+    } finally {
+      setSavingSend(false);
+    }
+  };
+
   // Open Receive modal
   const handleOpenReceive = (req: LabRequest) => {
     setActiveRequestToReceive(req);
-    setReceivedDate(new Date().toISOString().split('T')[0]);
-    setReceivedNotes(req.receivedNotes || '');
+    setReceiveFormData({
+      receivedBy: req.receivedBy || currentUser?.name || '',
+      deliveredBy: req.deliveredBy || req.labTechnicianName || req.lab?.contactPerson || '',
+      deliveryPhone: req.deliveryPhone || req.labTechnicianPhone || req.lab?.phone || '',
+      receivedDate: req.receivedDate ? req.receivedDate.split('T')[0] : new Date().toISOString().split('T')[0],
+      receivedNotes: req.receivedNotes || ''
+    });
     setIsReceiveModalOpen(true);
   };
 
   // Confirm receive
-  const handleConfirmReceive = async () => {
+  const handleConfirmReceive = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!activeRequestToReceive) return;
     try {
       setSavingReceive(true);
-      await api.post(`/api/labs/requests/${activeRequestToReceive.id}/receive`, {
-        receivedDate,
-        receivedNotes: receivedNotes.trim() || undefined
-      });
+      await api.post(`/api/labs/requests/${activeRequestToReceive.id}/receive`, receiveFormData);
       toast.success('Lab work recorded as received');
       setIsReceiveModalOpen(false);
       setActiveRequestToReceive(null);
@@ -425,17 +470,30 @@ export function LabPage() {
         </div>
       </div>
 
-      {/* Search & Filter Toolbar */}
+      {/* Lab Filter & Actions Toolbar */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
+        {/* Lab Wise Filter */}
         <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <Input
-            type="text"
-            placeholder="Search patient, work type, tooth, shade..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 h-9 text-xs bg-slate-50/50 border-slate-200 focus:bg-white"
-          />
+          <Building2 className="w-4 h-4 text-teal-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select
+            value={selectedLabId}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSelectedLabId(val);
+              if (val !== 'all') {
+                setExpandedLabIds((prev) => ({ ...prev, [val]: true }));
+              }
+            }}
+            className="w-full h-9 pl-9 pr-8 text-xs font-semibold text-slate-700 bg-slate-50/70 border border-slate-200 rounded-lg hover:bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer appearance-none shadow-2xs"
+          >
+            <option value="all">All Dental Labs ({uniqueLabs.length})</option>
+            {uniqueLabs.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end flex-wrap">
@@ -554,9 +612,20 @@ export function LabPage() {
             Add First Lab
           </Button>
         </div>
+      ) : displayedLabs.length === 0 ? (
+        <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-slate-200">
+          <Building2 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+          <h3 className="text-base font-bold text-slate-800">No Orders Found for Selected Lab</h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-4">
+            No lab matches the current selection. Switch to All Dental Labs to view all orders.
+          </p>
+          <Button onClick={() => setSelectedLabId('all')} variant="outline" className="text-xs">
+            Show All Labs
+          </Button>
+        </div>
       ) : (
         <div className="space-y-4">
-          {uniqueLabs.map((lab) => {
+          {displayedLabs.map((lab) => {
             const labSearch = (labSearchQueries[lab.id] || '').trim().toLowerCase();
             const allLabRequests = filteredRequests.filter((r) => r.labId === lab.id);
             const searchedLabRequests = labSearch
@@ -855,7 +924,11 @@ export function LabPage() {
 
                                   {/* Sent Date */}
                                   <td className="py-3 px-3.5 text-slate-600">
-                                    {formatDate(req.sentDate)}
+                                    {req.status === 'Order to Send' && !req.sentDate ? (
+                                      <span className="text-slate-400 italic text-[11px]">Not sent yet</span>
+                                    ) : (
+                                      formatDate(req.sentDate)
+                                    )}
                                   </td>
 
                                   {/* Expected Delivery */}
@@ -886,18 +959,34 @@ export function LabPage() {
                                         {req.receivedDate && (
                                           <span className="block text-[10px] text-slate-400 mt-0.5">
                                             {formatDate(req.receivedDate)}
+                                            {req.receivedBy ? ` • ${req.receivedBy}` : ''}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ) : req.status === 'Sent' ? (
+                                      <div>
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+                                          <Clock className="w-3 h-3" />
+                                          Sent to Lab
+                                        </span>
+                                        {req.sentDate && (
+                                          <span className="block text-[10px] text-slate-400 mt-0.5">
+                                            {formatDate(req.sentDate)}
+                                            {req.sentBy ? ` • ${req.sentBy}` : ''}
                                           </span>
                                         )}
                                       </div>
                                     ) : (
-                                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-                                        <Clock className="w-3 h-3" />
-                                        Sent to Lab
-                                      </span>
+                                      <div>
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                                          <Clock className="w-3 h-3" />
+                                          Order to Send
+                                        </span>
+                                      </div>
                                     )}
                                   </td>
 
-                                  {/* Action: Receive button */}
+                                  {/* Action: Send / Receive button */}
                                   <td className="py-3 px-3.5 text-right">
                                     {isReceived ? (
                                       <div className="flex items-center justify-end gap-1.5">
@@ -914,7 +1003,7 @@ export function LabPage() {
                                           Edit
                                         </Button>
                                       </div>
-                                    ) : (
+                                    ) : req.status === 'Sent' ? (
                                       <Button
                                         size="sm"
                                         onClick={() => handleOpenReceive(req)}
@@ -922,6 +1011,15 @@ export function LabPage() {
                                       >
                                         <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
                                         Receive
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        size="sm"
+                                        onClick={() => handleOpenSend(req)}
+                                        className="h-7 px-3 text-[11px] font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs cursor-pointer"
+                                      >
+                                        <Send className="w-3.5 h-3.5 mr-1" />
+                                        Send to Lab
                                       </Button>
                                     )}
                                   </td>
@@ -1195,10 +1293,160 @@ export function LabPage() {
       </Dialog>
 
       {/* ========================================================= */}
-      {/* MODAL 2: Receive Lab Work Confirmation                    */}
+      {/* MODAL 2: Send Dental Lab Work Modal                       */}
+      {/* ========================================================= */}
+      <Dialog open={isSendModalOpen} onOpenChange={setIsSendModalOpen}>
+        <DialogContent className="max-w-lg bg-white p-6 rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Send className="w-5 h-5 text-teal-600" />
+              Send Dental Lab Work
+            </DialogTitle>
+          </DialogHeader>
+
+          {activeRequestToSend && (
+            <form onSubmit={handleConfirmSend} className="space-y-4 pt-2">
+              {/* Summary card */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Patient:</span>
+                  <span className="font-bold text-slate-900">
+                    {activeRequestToSend.patient?.name}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Work / Prosthetic:</span>
+                  <span className="font-bold text-slate-900">
+                    {activeRequestToSend.workType}
+                    {activeRequestToSend.shade ? ` (Shade ${activeRequestToSend.shade})` : ''}
+                  </span>
+                </div>
+                {activeRequestToSend.toothNumbers && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 font-medium">Tooth Numbers:</span>
+                    <span className="font-bold text-sky-800">
+                      #{activeRequestToSend.toothNumbers}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">Lab Partner:</span>
+                  <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full inline-block"
+                      style={{ backgroundColor: activeRequestToSend.lab?.color || '#0D9488' }}
+                    />
+                    {activeRequestToSend.lab?.name}
+                  </span>
+                </div>
+              </div>
+
+              {/* Sent By & Sent Date */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Sent By (Staff / Receptionist) <span className="text-rose-500">*</span>
+                  </Label>
+                  <Input
+                    placeholder="Staff name"
+                    value={sendFormData.sentBy}
+                    onChange={(e) => setSendFormData({ ...sendFormData, sentBy: e.target.value })}
+                    className="h-9 text-xs"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Dispatch Date <span className="text-rose-500">*</span>
+                  </Label>
+                  <Input
+                    type="date"
+                    value={sendFormData.sentDate}
+                    onChange={(e) => setSendFormData({ ...sendFormData, sentDate: e.target.value })}
+                    className="h-9 text-xs"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Lab Technician / Recipient & Phone */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Lab Technician / Contact Person
+                  </Label>
+                  <Input
+                    placeholder="e.g. Mr. Rajesh (Technician)"
+                    value={sendFormData.labTechnicianName}
+                    onChange={(e) => setSendFormData({ ...sendFormData, labTechnicianName: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Lab Contact / Technician Phone
+                  </Label>
+                  <Input
+                    placeholder="e.g. 9876543210"
+                    value={sendFormData.labTechnicianPhone}
+                    onChange={(e) => setSendFormData({ ...sendFormData, labTechnicianPhone: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Expected Delivery Date */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Expected Delivery Date</Label>
+                <Input
+                  type="date"
+                  value={sendFormData.expectedDeliveryDate}
+                  onChange={(e) => setSendFormData({ ...sendFormData, expectedDeliveryDate: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              {/* Instructions / Notes */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Dispatch Instructions / Notes (Optional)</Label>
+                <Textarea
+                  placeholder="e.g. Please expedite zirconia crown, call upon completion"
+                  value={sendFormData.instructions}
+                  onChange={(e) => setSendFormData({ ...sendFormData, instructions: e.target.value })}
+                  className="text-xs resize-none min-h-[55px]"
+                />
+              </div>
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsSendModalOpen(false)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savingSend}
+                  className="bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs"
+                >
+                  {savingSend ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
+                  Send to Lab
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================= */}
+      {/* MODAL 3: Receive Lab Work Confirmation                    */}
       {/* ========================================================= */}
       <Dialog open={isReceiveModalOpen} onOpenChange={setIsReceiveModalOpen}>
-        <DialogContent className="max-w-md bg-white p-6 rounded-2xl">
+        <DialogContent className="max-w-lg bg-white p-6 rounded-2xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-600" />
@@ -1207,7 +1455,7 @@ export function LabPage() {
           </DialogHeader>
 
           {activeRequestToReceive && (
-            <div className="space-y-4 pt-2">
+            <form onSubmit={handleConfirmReceive} className="space-y-4 pt-2">
               {/* Summary card */}
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
                 <div className="flex items-center justify-between">
@@ -1243,16 +1491,58 @@ export function LabPage() {
                 </div>
               </div>
 
-              {/* Received Date */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Date Received</Label>
-                <Input
-                  type="date"
-                  value={receivedDate}
-                  onChange={(e) => setReceivedDate(e.target.value)}
-                  className="h-9 text-xs"
-                  required
-                />
+              {/* Received By & Received Date */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Received By (Staff / Clinic) <span className="text-rose-500">*</span>
+                  </Label>
+                  <Input
+                    placeholder="Staff name"
+                    value={receiveFormData.receivedBy}
+                    onChange={(e) => setReceiveFormData({ ...receiveFormData, receivedBy: e.target.value })}
+                    className="h-9 text-xs"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Date Received <span className="text-rose-500">*</span>
+                  </Label>
+                  <Input
+                    type="date"
+                    value={receiveFormData.receivedDate}
+                    onChange={(e) => setReceiveFormData({ ...receiveFormData, receivedDate: e.target.value })}
+                    className="h-9 text-xs"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Delivered By (Who given from lab) & Phone */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Delivered By (Lab Technician / Courier)
+                  </Label>
+                  <Input
+                    placeholder="e.g. Mr. Rajesh / Courier"
+                    value={receiveFormData.deliveredBy}
+                    onChange={(e) => setReceiveFormData({ ...receiveFormData, deliveredBy: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Delivery Person / Lab Phone
+                  </Label>
+                  <Input
+                    placeholder="e.g. 9876543210"
+                    value={receiveFormData.deliveryPhone}
+                    onChange={(e) => setReceiveFormData({ ...receiveFormData, deliveryPhone: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                </div>
               </div>
 
               {/* Received Inspection Notes */}
@@ -1262,8 +1552,8 @@ export function LabPage() {
                 </Label>
                 <Textarea
                   placeholder="e.g. Fit verified on cast, margin intact, shade confirmed with patient"
-                  value={receivedNotes}
-                  onChange={(e) => setReceivedNotes(e.target.value)}
+                  value={receiveFormData.receivedNotes}
+                  onChange={(e) => setReceiveFormData({ ...receiveFormData, receivedNotes: e.target.value })}
                   className="text-xs resize-none min-h-[60px]"
                 />
               </div>
@@ -1279,17 +1569,16 @@ export function LabPage() {
                   Cancel
                 </Button>
                 <Button
-                  type="button"
+                  type="submit"
                   size="sm"
                   disabled={savingReceive}
-                  onClick={handleConfirmReceive}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs"
                 >
                   {savingReceive ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
                   Confirm Receipt
                 </Button>
               </DialogFooter>
-            </div>
+            </form>
           )}
         </DialogContent>
       </Dialog>

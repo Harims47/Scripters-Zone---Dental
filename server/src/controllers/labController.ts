@@ -248,6 +248,9 @@ export const getLabRequests = async (req: Request, res: Response, next: NextFunc
       ];
     }
 
+    // Ensure we only query lab requests linked to an active treatment plan item
+    where.treatmentPlanItemId = { not: null };
+
     const requests = await prisma.labRequest.findMany({
       where,
       include: {
@@ -263,7 +266,10 @@ export const getLabRequests = async (req: Request, res: Response, next: NextFunc
       orderBy: { createdAt: 'desc' }
     });
 
-    return res.json(requests);
+    // Strictly ensure only requests with an existing, active treatmentPlanItem are returned
+    const validRequests = requests.filter(r => r.treatmentPlanItem !== null);
+
+    return res.json(validRequests);
   } catch (error) {
     next(error);
   }
@@ -383,12 +389,64 @@ export const updateLabRequest = async (req: Request, res: Response, next: NextFu
 };
 
 /**
+ * Dispatch / send a lab request to the dental lab
+ */
+export const sendLabRequest = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const {
+      sentBy,
+      labTechnicianName,
+      labTechnicianPhone,
+      sentDate,
+      expectedDeliveryDate,
+      instructions
+    } = req.body;
+
+    const existing = await prisma.labRequest.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Lab request not found' });
+
+    const updated = await prisma.labRequest.update({
+      where: { id },
+      data: {
+        status: 'Sent',
+        sentDate: sentDate ? new Date(sentDate) : new Date(),
+        expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate) : null,
+        sentBy: sentBy ? String(sentBy).trim() : null,
+        labTechnicianName: labTechnicianName ? String(labTechnicianName).trim() : null,
+        labTechnicianPhone: labTechnicianPhone ? String(labTechnicianPhone).trim() : null,
+        ...(instructions !== undefined && {
+          instructions: instructions ? String(instructions).trim() : null
+        })
+      },
+      include: {
+        lab: true,
+        patient: { select: { id: true, name: true, phone: true } },
+        treatmentPlanItem: {
+          include: { catalogItem: true }
+        }
+      }
+    });
+
+    return res.json(updated);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Mark a lab request as received
  */
 export const receiveLabRequest = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
-    const { receivedDate, receivedNotes } = req.body;
+    const {
+      receivedBy,
+      deliveredBy,
+      deliveryPhone,
+      receivedDate,
+      receivedNotes
+    } = req.body;
 
     const existing = await prisma.labRequest.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Lab request not found' });
@@ -398,6 +456,9 @@ export const receiveLabRequest = async (req: Request, res: Response, next: NextF
       data: {
         status: 'Received',
         receivedDate: receivedDate ? new Date(receivedDate) : new Date(),
+        receivedBy: receivedBy ? String(receivedBy).trim() : null,
+        deliveredBy: deliveredBy ? String(deliveredBy).trim() : null,
+        deliveryPhone: deliveryPhone ? String(deliveryPhone).trim() : null,
         receivedNotes: receivedNotes ? String(receivedNotes).trim() : null
       },
       include: {
@@ -454,8 +515,11 @@ export const exportLabOrders = async (req: Request, res: Response, next: NextFun
     }
 
     const requests = await prisma.labRequest.findMany({
-      where,
-      orderBy: { sentDate: 'desc' },
+      where: {
+        ...where,
+        treatmentPlanItemId: { not: null }
+      },
+      orderBy: { createdAt: 'desc' },
       include: {
         lab: true,
         patient: { select: { id: true, name: true, phone: true } },
@@ -465,7 +529,7 @@ export const exportLabOrders = async (req: Request, res: Response, next: NextFun
       }
     });
 
-    let filtered = requests;
+    let filtered = requests.filter(r => r.treatmentPlanItem !== null);
     if (search && search.trim()) {
       const q = search.trim().toLowerCase();
       filtered = filtered.filter(r => 

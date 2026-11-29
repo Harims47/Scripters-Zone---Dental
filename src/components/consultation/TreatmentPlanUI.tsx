@@ -691,6 +691,7 @@ export function TreatmentPlanUI({
         {item.labRequests.map((lr) => {
           const labColor = lr.lab?.color || '#0D9488';
           const isReceived = lr.status === 'Received';
+          const isSent = lr.status === 'Sent';
           return (
             <div
               key={lr.id}
@@ -711,6 +712,8 @@ export function TreatmentPlanUI({
                 <span
                   className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-1 ${isReceived
                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : isSent
+                    ? 'bg-sky-100 text-sky-800 border border-sky-200'
                     : 'bg-amber-100 text-amber-800 border border-amber-200'
                     }`}
                 >
@@ -719,10 +722,15 @@ export function TreatmentPlanUI({
                       <Check className="w-2.5 h-2.5" />
                       Received
                     </>
-                  ) : (
+                  ) : isSent ? (
                     <>
                       <Clock className="w-2.5 h-2.5" />
                       Sent to Lab
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="w-2.5 h-2.5" />
+                      Order to Send
                     </>
                   )}
                 </span>

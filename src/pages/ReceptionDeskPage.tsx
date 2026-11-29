@@ -55,7 +55,7 @@ function isVisitOnDate(v: any, targetDate: string): boolean {
 }
 
 export function ReceptionDeskPage() {
-  const { queue, visits, patients, staff, refreshClinicOperations, startVisit, updateVisit, assignDoctor, appointments, addAppointment, confirmAppointmentArrival, addPatient, updatePatient, prescriptions, dispensings, completeDispensing, recordPayment, medicines, payments, cancelVisit, consultations, transferVisitsToNextDay } = useClinicContext();
+  const { queue, visits, patients, staff, refreshClinicOperations, startVisit, updateVisit, assignDoctor, addAppointment, addPatient, updatePatient, prescriptions, dispensings, completeDispensing, recordPayment, medicines, payments, cancelVisit, consultations, transferVisitsToNextDay } = useClinicContext();
 
   // Selected Queue Date (defaults to today)
   const todayStr = new Date().toISOString().split('T')[0];
@@ -438,7 +438,6 @@ export function ReceptionDeskPage() {
       // Viewing Previous Days (selectedDate < todayStr) or Future Days (selectedDate > todayStr)
       // Actual visits that took place / are registered on this date
       const dateVisits = visits.filter(v => isVisitOnDate(v, selectedDate));
-      const visitedApptIds = new Set(dateVisits.map(v => v.appointmentId).filter(Boolean));
 
       const visitItems = dateVisits.map((v, idx) => {
         const p = patients.find(p => p.id === v.patientId) || (v as any)?.patient;
@@ -939,23 +938,20 @@ export function ReceptionDeskPage() {
         setIsRegisterOpen(false);
         resetRegistrationForm();
       } else {
-        const appointment = await addAppointment({
+        await addAppointment({
           patientId: finalPatientId,
           date: apptData.date,
           time: apptData.time,
-          type: apptData.type as any,
+          type: apptData.type || 'Consultation',
           status: 'Scheduled',
           notes: apptData.notes
         });
 
-        const today = new Date().toISOString().split('T')[0];
-        if (apptData.date === today) {
-          await confirmAppointmentArrival(appointment.id, apptData.type || 'General Consultation');
-          await refreshClinicOperations();
-          showSuccessModal('Checked In', isNewPatient ? "Patient registered and checked in for today's appointment." : "Checked in for today's appointment.");
-        } else {
-          showSuccessModal('Appointment Booked', isNewPatient ? "Patient registered and appointment created." : "Appointment created successfully.");
-        }
+        await refreshClinicOperations();
+        showSuccessModal(
+          'Appointment Booked',
+          isNewPatient ? "Patient registered and appointment created." : "Appointment scheduled successfully."
+        );
 
         setIsRegisterOpen(false);
         resetRegistrationForm();

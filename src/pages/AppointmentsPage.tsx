@@ -19,6 +19,7 @@ import {
 import { WhatsAppActionButton } from '../components/communication/WhatsAppActionButton'
 import { type AppointmentStatus } from '../lib/mock-data'
 import { useClinicContext } from '../context/ClinicContext'
+import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import type { PaginationMeta, PaginatedResponse } from '../types/domain'
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector'
@@ -45,15 +46,45 @@ interface AppointmentRow {
 }
 
 export function AppointmentsPage() {
+  const { currentUser } = useAuth()
   const { patients, visits, staff, addAppointment, updateAppointment, confirmAppointmentArrival } = useClinicContext()
   const navigate = useNavigate()
+
+  const isDutyDoctor = currentUser?.role === 'Duty Doctor'
+
+  // Resolve current doctor ID for the logged in user
+  const myDoctorId = useMemo(() => {
+    if (!currentUser) return ''
+    if (currentUser.staffId) return currentUser.staffId
+    if (currentUser.staff?.id) return currentUser.staff.id
+    const match = (staff || []).find(
+      (s: any) =>
+        s.id === currentUser.staffId ||
+        s.name?.toLowerCase() === currentUser.name?.toLowerCase() ||
+        s.name?.toLowerCase() === currentUser.username?.toLowerCase()
+    )
+    return match?.id || ''
+  }, [currentUser, staff])
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [filterSource, setFilterSource] = useState<'all' | 'direct' | 'sitting'>('all')
   const [filterProcedure, setFilterProcedure] = useState('all-procedures')
+  const [filterDoctor, setFilterDoctor] = useState<string>(() => {
+    if (currentUser?.role === 'Duty Doctor') {
+      return currentUser.staffId || currentUser.staff?.id || 'all-doctors'
+    }
+    return 'all-doctors'
+  })
   const [filterDate, setFilterDate] = useState('all-dates')
   const [catalogProcedures, setCatalogProcedures] = useState<string[]>([])
+
+  // Auto-prefill doctor filter for Duty Doctor once resolved
+  useEffect(() => {
+    if (isDutyDoctor && myDoctorId && filterDoctor === 'all-doctors') {
+      setFilterDoctor(myDoctorId)
+    }
+  }, [isDutyDoctor, myDoctorId, filterDoctor])
 
   const [data, setData] = useState<AppointmentRow[]>([])
   const [meta, setMeta] = useState<PaginationMeta>({ currentPage: 1, pageSize: 10, totalRecords: 0, totalPages: 0 })
@@ -81,6 +112,25 @@ export function AppointmentsPage() {
     return Array.from(set).sort()
   }, [catalogProcedures, data])
 
+  const availableDoctors = useMemo(() => {
+    const map = new Map<string, string>();
+    (staff || []).filter((s: any) => ['Head Doctor', 'Duty Doctor'].includes(s.role)).forEach((s: any) => {
+      map.set(s.id, s.name);
+    });
+    data.forEach((d) => {
+      if (d.doctorId && d.doctorName && d.doctorName !== 'Unassigned Doctor') {
+        map.set(d.doctorId, d.doctorName);
+      }
+    });
+    // Ensure current doctor is included in availableDoctors list
+    if (myDoctorId && (currentUser?.name || currentUser?.staff?.name)) {
+      if (!map.has(myDoctorId)) {
+        map.set(myDoctorId, currentUser.name || currentUser.staff?.name || 'My Profile');
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [staff, data, myDoctorId, currentUser])
+
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300)
     return () => clearTimeout(timer)
@@ -88,12 +138,12 @@ export function AppointmentsPage() {
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }))
-  }, [debouncedSearch, filterSource, filterProcedure, filterDate])
+  }, [debouncedSearch, filterSource, filterProcedure, filterDoctor, filterDate])
 
-  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fProcedure: string, fDate: string) => {
+  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fProcedure: string, fDate: string, fDoctor: string) => {
     setIsLoading(true)
     try {
-      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}`)
+      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}&doctor=${encodeURIComponent(fDoctor)}`)
       const payload = res as any
       if (payload.data && payload.meta) {
         const mappedData: AppointmentRow[] = payload.data.map((a: any) => ({
@@ -126,8 +176,8 @@ export function AppointmentsPage() {
   }, [])
 
   useEffect(() => {
-    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate)
-  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, fetchAppointments])
+    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor)
+  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor, fetchAppointments])
 
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -142,13 +192,6 @@ export function AppointmentsPage() {
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<AppointmentRow | null>(null)
-
-
-  const handleOpenView = (row: AppointmentRow) => {
-    setActiveItem(row)
-    setDrawerMode('view')
-    setDrawerOpen(true)
-  }
 
   const handleSave = async () => {
     try {
@@ -265,7 +308,9 @@ export function AppointmentsPage() {
       accessorKey: "doctorId",
       cell: ({ row }) => {
         const doc = (staff || []).find((d: any) => d.id === row.original.doctorId)
-        const name = row.original.doctorName || doc?.name || row.original.doctorId || '-'
+        const name = (row.original.doctorName && row.original.doctorName !== 'Attending Doctor')
+          ? row.original.doctorName
+          : doc?.name || row.original.doctorName || 'Unassigned Doctor'
         return (
           <span className="text-sm font-medium text-slate-700">{name}</span>
         )
@@ -332,6 +377,7 @@ export function AppointmentsPage() {
               ...(search ? { search } : {}),
               source: filterSource,
               procedure: filterProcedure,
+              doctor: filterDoctor,
               date: filterDate
             }).toString();
             api.download(`/api/appointments/export?${query}`, `appointments_export.${format}`);
@@ -347,6 +393,18 @@ export function AppointmentsPage() {
               <option value="all">All Sources</option>
               <option value="direct">Direct Bookings</option>
               <option value="sitting">Consulting Sittings</option>
+            </select>
+            <select
+              value={filterDoctor}
+              onChange={e => setFilterDoctor(e.target.value)}
+              className="flex h-9 w-[190px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
+            >
+              <option value="all-doctors">All Doctors</option>
+              {availableDoctors.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.name}{doc.id === myDoctorId ? ' (Me)' : ''}
+                </option>
+              ))}
             </select>
             <select
               value={filterProcedure}

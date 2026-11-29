@@ -43,6 +43,14 @@ export const resolveLogoPath = (): string | null => {
  */
 export const resolveSignaturePath = (): string | null => {
   const candidatePaths = [
+    path.join(process.cwd(), 'server/src/assets/signature.jpg'),
+    path.join(process.cwd(), 'src/assets/signature.jpg'),
+    path.join(process.cwd(), 'public/signature.jpg'),
+    path.join(process.cwd(), '../public/signature.jpg'),
+    path.join(__dirname, '../../assets/signature.jpg'),
+    path.join(__dirname, '../../../public/signature.jpg'),
+    path.join(__dirname, '../../../src/assets/signature.jpg'),
+    path.join(process.cwd(), 'signature.jpg'),
     path.join(process.cwd(), 'server/src/assets/doctor-signature.png'),
     path.join(process.cwd(), 'src/assets/doctor-signature.png'),
     path.join(process.cwd(), '../public/doctor-signature.png'),

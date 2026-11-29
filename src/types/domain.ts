@@ -422,7 +422,7 @@ export interface DentalLab {
   receivedRequests?: number
 }
 
-export type LabRequestStatus = 'Sent' | 'In Progress' | 'Received' | 'Cancelled'
+export type LabRequestStatus = 'Order to Send' | 'Sent' | 'In Progress' | 'Received' | 'Cancelled'
 
 export interface LabRequest {
   id: string
@@ -434,13 +434,19 @@ export interface LabRequest {
   workType: string
   toothNumbers?: string | null
   shade?: string | null
-  sentDate: string
+  sentDate?: string | null
   expectedDeliveryDate?: string | null
   receivedDate?: string | null
   status: LabRequestStatus
   instructions?: string | null
   cost: number
   receivedNotes?: string | null
+  sentBy?: string | null
+  labTechnicianName?: string | null
+  labTechnicianPhone?: string | null
+  receivedBy?: string | null
+  deliveredBy?: string | null
+  deliveryPhone?: string | null
   createdAt: string
   updatedAt: string
   lab?: DentalLab

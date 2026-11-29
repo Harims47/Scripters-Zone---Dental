@@ -227,6 +227,14 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
               data: { status: 'Completed' }
             });
           }
+
+          // If linked to an appointment, mark it Completed
+          if (visit.appointmentId) {
+            await tx.appointment.update({
+              where: { id: visit.appointmentId },
+              data: { status: 'Completed' }
+            }).catch(() => {});
+          }
         }
       }
 

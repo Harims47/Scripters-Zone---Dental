@@ -37,7 +37,7 @@ export const ROLE_CONFIG: Record<ClinicRole, RoleConfig> = {
     role: 'Duty Doctor',
     label: 'Duty Doctor',
     description: 'Clinical access for daily patient consultations.',
-    permissions: ['Dashboard', 'Patients', 'Appointments', 'Queue', 'Doctor Workspace', 'Prescriptions', 'Lab']
+    permissions: ['Dashboard', 'Patients', 'Appointments', 'Queue', 'Doctor Workspace', 'Prescriptions']
   },
   'Receptionist': {
     role: 'Receptionist',
@@ -60,6 +60,7 @@ export const SIDEBAR_MODULES: ClinicModule[] = [
   'Reception Desk',
   'Partial Payments',
   'Patients',
+  'Appointments',
   'Queue',
   'Reimbursement',
   'Inventory',

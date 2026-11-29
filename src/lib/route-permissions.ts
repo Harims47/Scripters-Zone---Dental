@@ -60,6 +60,16 @@ export function canAccessRoute(role: ClinicRole, path: string, userPermissions?:
     return false
   }
 
+  // Invariant: Lab is strictly hidden / denied for Duty Doctor
+  if (requiredModule === 'Lab' && role === 'Duty Doctor') {
+    return false
+  }
+
+  // Invariant: Appointments is enabled for Duty Doctor
+  if (requiredModule === 'Appointments' && role === 'Duty Doctor') {
+    return true
+  }
+
   // If user has custom module access configured (non-null / non-undefined array)
   if (userPermissions !== null && userPermissions !== undefined && Array.isArray(userPermissions)) {
     // Head Doctor always retains Staff Management and Dashboard

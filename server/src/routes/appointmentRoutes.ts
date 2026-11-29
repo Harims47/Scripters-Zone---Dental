@@ -14,11 +14,11 @@ const router = Router();
 
 router.use(requireAuth);
 
-// Duty Doctor does not have the "Appointments" module in the frontend role configuration.
-router.get('/export', requireRole('Head Doctor', 'Receptionist'), exportAppointments);
-router.get('/', requireRole('Head Doctor', 'Receptionist'), getAppointments);
-router.get('/:id', requireRole('Head Doctor', 'Receptionist'), getAppointmentById);
-router.post('/', requireRole('Head Doctor', 'Receptionist'), validateRequest(createAppointmentSchema), createAppointment);
-router.patch('/:id', requireRole('Head Doctor', 'Receptionist'), validateRequest(updateAppointmentSchema), updateAppointment);
+// Enabled for Head Doctor, Duty Doctor, and Receptionist
+router.get('/export', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), exportAppointments);
+router.get('/', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getAppointments);
+router.get('/:id', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getAppointmentById);
+router.post('/', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), validateRequest(createAppointmentSchema), createAppointment);
+router.patch('/:id', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), validateRequest(updateAppointmentSchema), updateAppointment);
 
 export default router;
