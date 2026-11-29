@@ -377,7 +377,6 @@ export function AppointmentsPage() {
         <DataTable
           columns={columns}
           data={data}
-          onRowClick={handleOpenView}
           loading={isLoading}
           manualPagination={true}
           pageCount={meta.totalPages}

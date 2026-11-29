@@ -640,6 +640,9 @@ export function DoctorWorkspacePage() {
 
 
   useEffect(() => {
+    // If the consultation modal is currently open, DO NOT overwrite the doctor's in-progress changes with background poll data!
+    if (consultationModalOpen) return;
+
     // Priority: Registration reason on visit takes precedence so updates from registration are immediately reflected
     const effectiveReason = visit?.reasonForVisit || consultation?.reasonForVisit || '';
     setReason(effectiveReason);
@@ -679,11 +682,39 @@ export function DoctorWorkspacePage() {
       setConsultationZeroReason('')
       setTreatmentZeroReason('')
     }
-  }, [visitId, consultation, visit])
+  }, [visitId, consultation?.id, consultation?.clinicalNotes, consultation?.consultationFee, consultation?.reasonForVisit, visit?.reasonForVisit, visit?.consultationFee, visit?.treatmentFee, consultationModalOpen])
 
   const handleOpenConsultationModal = () => {
-    // Ensure reason is fresh from visit/registration on modal open
-    setReason(visit?.reasonForVisit || consultation?.reasonForVisit || '');
+    // Ensure form fields are fresh from visit/consultation on modal open
+    const effectiveReason = visit?.reasonForVisit || consultation?.reasonForVisit || '';
+    setReason(effectiveReason);
+
+    if (consultation) {
+      const rawNotes = consultation.clinicalNotes || '';
+      const cleanedNotes = rawNotes
+        .replace(/\n?\[Consultation Fee Waiver Reason:[^\]]*\]/gi, '')
+        .replace(/\n?\[Treatment Fee Waiver Reason:[^\]]*\]/gi, '')
+        .trim();
+      setNotes(cleanedNotes);
+      setConsultationFee(consultation.consultationFee !== undefined ? consultation.consultationFee : 500);
+      const effectiveTreatmentFee = (consultation as any).treatmentFee ?? visit?.treatmentFee ?? 0;
+      setTreatmentFee(Number(effectiveTreatmentFee) || 0);
+
+      const legacyConsultZeroMatch = rawNotes.match(/\[Consultation Fee Waiver Reason:\s*([^\]]+)\]/i);
+      const initialConsultReason = consultation.consultationWaiverReason || (legacyConsultZeroMatch ? legacyConsultZeroMatch[1].trim() : '');
+      setConsultationZeroReason(initialConsultReason);
+
+      const legacyTreatZeroMatch = rawNotes.match(/\[Treatment Fee Waiver Reason:\s*([^\]]+)\]/i);
+      const initialTreatReason = (consultation as any).treatmentWaiverReason || (legacyTreatZeroMatch ? legacyTreatZeroMatch[1].trim() : '');
+      setTreatmentZeroReason(initialTreatReason);
+    } else if (visit) {
+      setNotes('');
+      setConsultationFee(visit.consultationFee !== undefined && visit.consultationFee !== null ? visit.consultationFee : 500);
+      setTreatmentFee(Number(visit.treatmentFee) || 0);
+      setConsultationZeroReason('');
+      setTreatmentZeroReason('');
+    }
+
     setConsultationModalOpen(true);
   };
 
@@ -750,8 +781,9 @@ export function DoctorWorkspacePage() {
   }, [prescription, medicines])
 
   useEffect(() => {
+    if (prescriptionModalOpen) return;
     resetPrescriptionToSaved()
-  }, [resetPrescriptionToSaved])
+  }, [resetPrescriptionToSaved, prescriptionModalOpen])
 
   const handleOpenPrescriptionModal = () => {
     resetPrescriptionToSaved()
