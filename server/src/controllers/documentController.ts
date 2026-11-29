@@ -63,7 +63,8 @@ export async function buildPrescriptionPDFBuffer(visitId: string): Promise<{ pdf
     diagnosis: visit.consultation?.reasonForVisit || visit.reasonForVisit || undefined,
     notes: visit.prescription.notes || visit.consultation?.clinicalNotes || undefined,
     visitDate: visit.createdAt ? new Date(visit.createdAt).toISOString() : new Date().toISOString(),
-    doctorName: staff ? staff.name : 'Doctor',
+    doctorName: staff ? staff.name : 'Dr. N MOHAMED RAFI B D S',
+    doctorRegNo: (staff as any)?.permissions?.regNo || '1305',
     items: visit.prescription.items.map((item: any) => ({
       medicineName: item.medicine?.name || 'Medicine',
       form: item.medicine?.form || undefined,
@@ -218,7 +219,6 @@ export async function buildReceiptPDFBuffer(
     patientGender: visit.patient?.gender || undefined,
     patientPhone: visit.patient.phone,
     visitDate: visit.createdAt ? new Date(visit.createdAt).toISOString() : new Date().toISOString(),
-    doctorName,
     consultationFee,
     treatmentFee,
     medicineCost,
@@ -237,6 +237,8 @@ export async function buildReceiptPDFBuffer(
     paymentNotes: payment.notes || undefined,
     receiptNo,
     receivedBy,
+    doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
+    doctorRegNo: '1305',
   };
 
   const pdfBuffer = await generateReceiptPDF(receiptData);
@@ -336,7 +338,8 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
     patientAge: visit.patient?.age ?? undefined,
     patientGender: visit.patient?.gender || undefined,
     patientPhone: visit.patient.phone,
-    doctorName,
+    doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
+    doctorRegNo: '1305',
     consultationFee,
     treatmentFee,
     medicineCost,
@@ -385,7 +388,13 @@ export const getReceiptPDF = async (req: Request, res: Response) => {
 
     const { pdfBuffer, filename, visit } = await buildReceiptPDFBuffer(visitId, requestedPaymentId, receivedBy, auditAmount);
 
-
+    // RBAC: Doctor-owned visits are only accessible by Head Doctor or Duty Doctor
+    if (visit?.paymentOwner === 'DOCTOR') {
+      const userRole = req.user?.role;
+      if (userRole !== 'Head Doctor' && userRole !== 'Duty Doctor') {
+        return res.status(403).json({ error: 'Access denied: This receipt is for a doctor-owned consultation.' });
+      }
+    }
 
     res.header('Content-Type', 'application/pdf');
     res.attachment(filename);
@@ -401,7 +410,13 @@ export const getInvoicePDF = async (req: Request, res: Response) => {
     const visitId = req.params.visitId as string;
     const { pdfBuffer, filename, visit } = await buildInvoicePDFBuffer(visitId);
 
-
+    // RBAC: Doctor-owned visits are only accessible by Head Doctor or Duty Doctor
+    if (visit?.paymentOwner === 'DOCTOR') {
+      const userRole = req.user?.role;
+      if (userRole !== 'Head Doctor' && userRole !== 'Duty Doctor') {
+        return res.status(403).json({ error: 'Access denied: This invoice is for a doctor-owned consultation.' });
+      }
+    }
 
     res.header('Content-Type', 'application/pdf');
     res.attachment(filename);

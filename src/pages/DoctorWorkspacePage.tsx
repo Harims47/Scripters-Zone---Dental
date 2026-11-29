@@ -27,6 +27,7 @@ import type { Medicine } from '../lib/mock-data'
 import { WhatsAppActionButton } from '../components/communication/WhatsAppActionButton'
 
 import { useClinicContext } from '../context/ClinicContext'
+import { useAuth } from '../context/AuthContext'
 import { api, API_BASE_URL } from '../lib/api'
 import { cn } from '../lib/utils'
 import Swal from 'sweetalert2'
@@ -376,6 +377,8 @@ export function DoctorWorkspacePage() {
   const navigate = useNavigate()
 
   const { visits, patients, consultations, prescriptions, medicines, saveConsultation, updateVisit, savePrescription, recordPayment, payments, queue, staff, assignDoctor, refreshClinicOperations } = useClinicContext()
+  const { currentUser } = useAuth()
+  const isHeadDoctor = currentUser?.role === 'Head Doctor'
 
   // Canonical Entities
   const visit = visits.find(v => v.id === visitId)
@@ -858,7 +861,8 @@ export function DoctorWorkspacePage() {
     }
   }
 
-  const handleComplete = async () => {
+  const handleComplete = async (ownerOverride?: 'RECEPTION' | 'DOCTOR') => {
+    const activePaymentOwner = isHeadDoctor ? (ownerOverride || paymentOwner) : 'RECEPTION';
     if (visitId) {
       if (consultation && consultationFee === 0 && !consultationZeroReason.trim()) {
         setIsConsultationZeroFeeModalOpen(true);
@@ -878,11 +882,11 @@ export function DoctorWorkspacePage() {
               auditAmount: auditAmount ? parseFloat(auditAmount) : null
             },
             true,
-            paymentOwner
+            activePaymentOwner
           );
           if (result.success) {
             setCompleteModalOpen(false);
-            if (paymentOwner === 'DOCTOR') {
+            if (activePaymentOwner === 'DOCTOR') {
               const initialAmt = remainingBalance > 0 ? remainingBalance : totalCalculatedDue;
               setDoctorPaymentAmount(initialAmt > 0 ? String(initialAmt) : '');
               setDoctorPaymentModalOpen(true);
@@ -895,12 +899,12 @@ export function DoctorWorkspacePage() {
         } else {
           // Complete visit without consultation (e.g. follow-up treatment sitting only)
           await api.post(`/api/consultations/visit/${visitId}/complete`, {
-            paymentOwner,
+            paymentOwner: activePaymentOwner,
             auditAmount: auditAmount ? parseFloat(auditAmount) : null
           });
           await refreshClinicOperations();
           setCompleteModalOpen(false);
-          if (paymentOwner === 'DOCTOR') {
+          if (activePaymentOwner === 'DOCTOR') {
             const initialAmt = remainingBalance > 0 ? remainingBalance : totalCalculatedDue;
             setDoctorPaymentAmount(initialAmt > 0 ? String(initialAmt) : '');
             setDoctorPaymentModalOpen(true);
@@ -1757,7 +1761,13 @@ export function DoctorWorkspacePage() {
                     }
                   }
 
-                  setCompleteModalOpen(true)
+                  if (!isHeadDoctor) {
+                    setPaymentOwner('RECEPTION');
+                    await handleComplete('RECEPTION');
+                    return;
+                  }
+
+                  setCompleteModalOpen(true);
                 }}
               >
                 Complete Consultation
@@ -2449,6 +2459,17 @@ export function DoctorWorkspacePage() {
                   </tbody>
                 </table>
               </div>
+              <div className="mt-3 p-3 bg-white rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-bold text-slate-800">Dr. N MOHAMED RAFI B D S</div>
+                  <div className="text-[11px] text-slate-500 font-medium">Dental Surgeon • Reg. No: 1305</div>
+                  <div className="text-[10px] text-slate-400">Rafi Dental Clinic</div>
+                </div>
+                <div className="text-right flex flex-col items-end">
+                  <div className="text-[10px] text-slate-400 font-medium uppercase tracking-wider mb-0.5">Doctor Digital Signature</div>
+                  <img src="/doctor-signature.png" alt="Doctor Signature" className="h-8 w-auto object-contain" />
+                </div>
+              </div>
             </div>
             <DialogFooter className="flex sm:justify-between items-center gap-2">
               <div className="flex gap-2">
@@ -2480,61 +2501,71 @@ export function DoctorWorkspacePage() {
             <DialogHeader>
               <DialogTitle>Complete Consultation?</DialogTitle>
               <DialogDescription>
-                Select who will handle payment collection for this patient visit.
+                {isHeadDoctor
+                  ? "Select who will handle payment collection for this patient visit."
+                  : "The patient will be sent to the Reception Desk for billing and payment collection."}
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-3">
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-                  Payment Collection Handled By
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <div
-                    onClick={() => setPaymentOwner('RECEPTION')}
-                    className={cn(
-                      "cursor-pointer rounded-xl border p-3 flex flex-col justify-between transition-all select-none",
-                      paymentOwner === 'RECEPTION'
-                        ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-600/20"
-                        : "border-slate-200 bg-white hover:border-slate-300"
-                    )}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sm text-slate-900">Reception Desk</span>
-                      <span className={cn(
-                        "h-4 w-4 rounded-full border flex items-center justify-center",
-                        paymentOwner === 'RECEPTION' ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300"
-                      )}>
-                        {paymentOwner === 'RECEPTION' && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                      </span>
+              {isHeadDoctor ? (
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
+                    Payment Collection Handled By
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div
+                      onClick={() => setPaymentOwner('RECEPTION')}
+                      className={cn(
+                        "cursor-pointer rounded-xl border p-3 flex flex-col justify-between transition-all select-none",
+                        paymentOwner === 'RECEPTION'
+                          ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-600/20"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-sm text-slate-900">Reception Desk</span>
+                        <span className={cn(
+                          "h-4 w-4 rounded-full border flex items-center justify-center",
+                          paymentOwner === 'RECEPTION' ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300"
+                        )}>
+                          {paymentOwner === 'RECEPTION' && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 mt-2">Standard reception payment collection (Default)</span>
                     </div>
-                    <span className="text-[11px] text-slate-500 mt-2">Standard reception payment collection (Default)</span>
-                  </div>
 
-                  <div
-                    onClick={() => setPaymentOwner('DOCTOR')}
-                    className={cn(
-                      "cursor-pointer rounded-xl border p-3 flex flex-col justify-between transition-all select-none",
-                      paymentOwner === 'DOCTOR'
-                        ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-600/20"
-                        : "border-slate-200 bg-white hover:border-slate-300"
-                    )}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sm text-slate-900">Doctor</span>
-                      <span className={cn(
-                        "h-4 w-4 rounded-full border flex items-center justify-center",
-                        paymentOwner === 'DOCTOR' ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300"
-                      )}>
-                        {paymentOwner === 'DOCTOR' && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                      </span>
+                    <div
+                      onClick={() => setPaymentOwner('DOCTOR')}
+                      className={cn(
+                        "cursor-pointer rounded-xl border p-3 flex flex-col justify-between transition-all select-none",
+                        paymentOwner === 'DOCTOR'
+                          ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-600/20"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-sm text-slate-900">Doctor</span>
+                        <span className={cn(
+                          "h-4 w-4 rounded-full border flex items-center justify-center",
+                          paymentOwner === 'DOCTOR' ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300"
+                        )}>
+                          {paymentOwner === 'DOCTOR' && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 mt-2">Doctor collects patient payment in workspace</span>
                     </div>
-                    <span className="text-[11px] text-slate-500 mt-2">Doctor collects patient payment in workspace</span>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Forwarding visit to Reception Desk for payment and checkout.</span>
+                </div>
+              )}
 
-              {paymentOwner === 'DOCTOR' && (
+              {/* Payment preview for Head Doctor collecting payment */}
+              {isHeadDoctor && paymentOwner === 'DOCTOR' && (
                 <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-1.5 text-xs">
                   <div className="font-semibold text-slate-500 uppercase tracking-wider text-[10px] pb-1 border-b border-slate-200">
                     Payment Calculation Preview
@@ -2557,6 +2588,12 @@ export function DoctorWorkspacePage() {
                     <span>Total Amount Due:</span>
                     <span>₹{totalCalculatedDue}</span>
                   </div>
+                  {remainingBalance > 0 && (
+                    <div className="flex justify-between text-amber-700 font-medium pt-1 text-[11px]">
+                      <span>Remaining Balance to Collect:</span>
+                      <span>₹{remainingBalance}</span>
+                    </div>
+                  )}
 
                   {/* Audit Amount Field (Specialized for Doctor Workspace) */}
                   <div className="pt-2.5 mt-2 border-t border-slate-200/90 space-y-2">
@@ -2637,11 +2674,38 @@ export function DoctorWorkspacePage() {
                   </div>
                 </div>
               )}
+
+              {/* Billing Summary for Duty Doctor forwarding to Reception */}
+              {!isHeadDoctor && (
+                <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-1.5 text-xs">
+                  <div className="font-semibold text-slate-500 uppercase tracking-wider text-[10px] pb-1 border-b border-slate-200">
+                    Billing Summary
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Consultation Fee:</span>
+                    <span className="font-semibold text-slate-900">₹{consultationFee || 0}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Treatment Fee:</span>
+                    <span className="font-semibold text-slate-900">₹{treatmentFee || 0}</span>
+                  </div>
+                  {calculatedMedicineCost > 0 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Medicine Cost:</span>
+                      <span className="font-semibold text-slate-900">₹{calculatedMedicineCost}</span>
+                    </div>
+                  )}
+                  <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-sm text-indigo-700">
+                    <span>Total Amount Due:</span>
+                    <span>₹{totalCalculatedDue}</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <DialogFooter>
               <Button variant="outline" onClick={() => setCompleteModalOpen(false)}>Cancel</Button>
-              <Button onClick={handleComplete} className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium">
+              <Button onClick={() => handleComplete()} className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium">
                 {paymentOwner === 'DOCTOR' ? 'Complete & Collect Payment' : 'Complete Consultation'}
               </Button>
             </DialogFooter>

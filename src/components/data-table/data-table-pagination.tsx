@@ -21,11 +21,29 @@ interface DataTablePaginationProps<TData> {
   totalRecords?: number
 }
 
+function getPageNumbers(currentPage: number, totalPages: number): (number | string)[] {
+  if (totalPages <= 1) return [1];
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  if (currentPage <= 4) {
+    return [1, 2, 3, 4, 5, '...', totalPages];
+  }
+  if (currentPage >= totalPages - 3) {
+    return [1, '...', totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+  }
+  return [1, '...', currentPage - 1, currentPage, currentPage + 1, '...', totalPages];
+}
+
 export function DataTablePagination<TData>({
   table,
   showSelection = false,
   totalRecords,
 }: DataTablePaginationProps<TData>) {
+  const currentPage = table.getState().pagination.pageIndex + 1;
+  const pageCount = table.getPageCount() || 1;
+  const pageNumbers = getPageNumbers(currentPage, pageCount);
+
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between px-2 py-4 gap-4 w-full min-w-0">
       <div className="text-sm text-muted-foreground w-full sm:w-auto text-center sm:text-left">
@@ -60,10 +78,9 @@ export function DataTablePagination<TData>({
           </Select>
         </div>
         <div className="flex w-[100px] items-center justify-center text-sm font-medium">
-          Page {table.getState().pagination.pageIndex + 1} of{" "}
-          {table.getPageCount() || 1}
+          Page {currentPage} of {pageCount}
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-1.5">
           <Button
             variant="outline"
             className="hidden h-8 w-8 p-0 lg:flex"
@@ -82,6 +99,28 @@ export function DataTablePagination<TData>({
             <span className="sr-only">Go to previous page</span>
             <ChevronLeft className="h-4 w-4" />
           </Button>
+
+          {pageNumbers.map((p, idx) =>
+            p === '...' ? (
+              <span key={`ellipsis-${idx}`} className="px-1.5 text-xs text-slate-400 select-none">
+                ...
+              </span>
+            ) : (
+              <Button
+                key={`page-${p}`}
+                variant={currentPage === p ? "default" : "outline"}
+                className={`h-8 w-8 p-0 text-xs font-semibold ${
+                  currentPage === p
+                    ? "bg-teal-600 hover:bg-teal-700 text-white border-teal-600"
+                    : "text-slate-700 hover:bg-slate-100"
+                }`}
+                onClick={() => table.setPageIndex((p as number) - 1)}
+              >
+                {p}
+              </Button>
+            )
+          )}
+
           <Button
             variant="outline"
             className="h-8 w-8 p-0"
@@ -94,7 +133,7 @@ export function DataTablePagination<TData>({
           <Button
             variant="outline"
             className="hidden h-8 w-8 p-0 lg:flex"
-            onClick={() => table.setPageIndex(table.getPageCount() - 1)}
+            onClick={() => table.setPageIndex(pageCount - 1)}
             disabled={!table.getCanNextPage()}
           >
             <span className="sr-only">Go to last page</span>

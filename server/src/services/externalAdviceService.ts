@@ -1,7 +1,8 @@
 import PDFDocument from 'pdfkit';
+import fs from 'fs';
 import { prisma } from '../db';
 import { BrevoAdapter } from './communication/providers/BrevoAdapter';
-import { getClinicBranding, cleanDoctorName, formatHumanDate, ClinicBranding } from './pdf/clinicBranding';
+import { getClinicBranding, cleanDoctorName, formatHumanDate, ClinicBranding, resolveSignaturePath } from './pdf/clinicBranding';
 import { PDF_THEME } from './pdf/pdfTheme';
 import {
   initPDFDocument,
@@ -156,7 +157,7 @@ ${advice.clinicalQuery}
 
       <div style="margin-top: 30px; padding-top: 16px; border-top: 1px dashed #cbd5e1; font-size: 13px;">
         <p style="margin: 0; font-weight: 700; color: #0f172a;">${treatingDoctorName}</p>
-        <p style="margin: 0; color: #64748b; font-size: 12px;">Dental Surgeon • ${branding.name}</p>
+        <p style="margin: 0; color: #64748b; font-size: 12px;">Dental Surgeon • Reg. No: 1305 • ${branding.name}</p>
       </div>
     </div>
 
@@ -347,16 +348,25 @@ ${advice.clinicalQuery}
 
       // Treating Dental Doctor Signature Block
       const sigX = doc.page.width - margin - 200;
+      const sigPath = resolveSignaturePath();
+      if (sigPath && fs.existsSync(sigPath)) {
+        try {
+          doc.image(sigPath, sigX + 200 - 95, currentY, { width: 95, height: 24 });
+          currentY += 26;
+        } catch (err) {
+          console.error('Failed to render advice signature:', err);
+        }
+      }
       doc.font(PDF_THEME.fonts.bold)
         .fontSize(9)
         .fillColor(PDF_THEME.colors.textDark)
-        .text(`Dr. ${treatingDoctorName}`, sigX, currentY, { width: 200, align: 'right' });
+        .text(cleanDoctorName(treatingDoctorName), sigX, currentY, { width: 200, align: 'right' });
       currentY += 12;
 
       doc.font(PDF_THEME.fonts.regular)
         .fontSize(8)
         .fillColor(PDF_THEME.colors.textLight)
-        .text(`Treating Dental Surgeon • ${branding.name}`, sigX, currentY, { width: 200, align: 'right' });
+        .text(`Treating Dental Surgeon • Reg. No: 1305 • ${branding.name}`, sigX, currentY, { width: 200, align: 'right' });
       if (branding.phone) {
         currentY += 10;
         doc.text(`Ph: ${branding.phone}`, sigX, currentY, { width: 200, align: 'right' });

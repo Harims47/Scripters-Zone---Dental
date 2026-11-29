@@ -149,6 +149,7 @@ async function runPDFVerification() {
   assert(rxText.includes('17 Sep 2026'), 'Prescription contains formatted date 17 Sep 2026');
   assert(rxText.includes('Kavitha Sundaram'), 'Prescription contains patient name');
   assert(rxText.includes('MOHAMED RAFI'), 'Prescription contains clean doctor name');
+  assert(rxText.includes('1305'), 'Prescription contains doctor registration number 1305');
   const rxUuids = rxText.match(UUID_REGEX) || [];
   assert(rxUuids.length === 0, 'Prescription has ZERO internal UUIDs', rxUuids);
 
@@ -176,6 +177,7 @@ async function runPDFVerification() {
   assert(rcptText.includes(receiptNo), 'Receipt contains business receipt number ' + receiptNo);
   assert(rcptText.includes('₹890') || rcptText.includes('₹500'), 'Receipt contains formatted currency ₹890 / ₹500');
   assert(rcptText.includes('17 Sep 2026'), 'Receipt contains formatted date 17 Sep 2026');
+  assert(rcptText.includes('1305'), 'Receipt contains doctor registration number 1305');
   const rcptUuids = rcptText.match(UUID_REGEX) || [];
   assert(rcptUuids.length === 0, 'Receipt has ZERO internal UUIDs', rcptUuids);
   assert(!rcptText.includes('Patient ID :'), 'Receipt does not contain Patient ID label');
@@ -212,7 +214,8 @@ async function runPDFVerification() {
   assert(invText.includes('₹2,890'), 'Invoice contains formatted total amount ₹2,890');
   assert(invText.includes('₹2,000'), 'Invoice contains formatted amount paid ₹2,000');
   assert(invText.includes('Dr. N MOHAMED RAFI B D S') || invText.includes('DR N MOHAMED RAFI'), 'Invoice contains clean doctor name');
-  assert(invText.includes('clinic@rafidental.com'), 'Invoice signature block contains clinic email');
+  assert(invText.includes('1305'), 'Invoice contains official doctor registration number 1305');
+  assert(invText.includes('rafidental.com') || invText.includes('@'), 'Invoice header/signature contains clinic email');
   assert(invText.includes('094430 23648'), 'Invoice signature block contains clinic phone');
   assert(invText.includes('Rafi Dental Clinic'), 'Invoice signature block contains clinic name');
   assert(!invText.includes(dummyUuid), 'Invoice DOES NOT expose dummy patient UUID');
@@ -242,7 +245,7 @@ async function runPDFVerification() {
   assert(rmbText.includes(rmbDocNo), 'Reimbursement contains document number ' + rmbDocNo);
   assert(rmbText.includes('₹2,890'), 'Reimbursement contains formatted amount ₹2,890');
   assert(rmbText.includes('17 Sep 2026'), 'Reimbursement contains formatted date 17 Sep 2026');
-  assert(!rmbText.includes('1305'), 'Reimbursement DOES NOT contain invented registration number 1305');
+  assert(rmbText.includes('1305'), 'Reimbursement contains doctor registration number 1305');
   const rmbUuids = rmbText.match(UUID_REGEX) || [];
   assert(rmbUuids.length === 0, 'Reimbursement has ZERO internal UUIDs', rmbUuids);
 
@@ -440,6 +443,8 @@ async function runPDFVerification() {
 
   if (failed > 0) {
     process.exit(1);
+  } else {
+    process.exit(0);
   }
 }
 

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { generateCSV, generateXLSX, generatePDF, ExportColumn } from '../services/exportService';
 
 const DEFAULT_LABS = [
   {
@@ -425,6 +426,109 @@ export const deleteLabRequest = async (req: Request, res: Response, next: NextFu
 
     await prisma.labRequest.delete({ where: { id } });
     return res.json({ message: 'Lab request deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Export lab requests / orders as PDF, Excel, or CSV
+ */
+export const exportLabOrders = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const format = ((req.query.format as string) || 'csv').toLowerCase();
+    const labId = req.query.labId as string;
+    const search = req.query.search as string;
+    const status = req.query.status as string;
+
+    const where: any = {};
+    if (labId && labId !== 'all') {
+      where.labId = labId;
+    }
+    if (status && status !== 'all') {
+      if (status === 'pending') {
+        where.status = { not: 'Received' };
+      } else {
+        where.status = status;
+      }
+    }
+
+    const requests = await prisma.labRequest.findMany({
+      where,
+      orderBy: { sentDate: 'desc' },
+      include: {
+        lab: true,
+        patient: { select: { id: true, name: true, phone: true } },
+        treatmentPlanItem: {
+          include: { catalogItem: true }
+        }
+      }
+    });
+
+    let filtered = requests;
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      filtered = filtered.filter(r => 
+        (r.patient?.name?.toLowerCase() || '').includes(q) ||
+        (r.patient?.phone?.toLowerCase() || '').includes(q) ||
+        r.workType.toLowerCase().includes(q) ||
+        (r.toothNumbers?.toLowerCase() || '').includes(q) ||
+        (r.shade?.toLowerCase() || '').includes(q) ||
+        (r.lab?.name?.toLowerCase() || '').includes(q) ||
+        (r.instructions?.toLowerCase() || '').includes(q)
+      );
+    }
+
+    const formatDateStr = (d?: Date | null) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+
+    const flatData = filtered.map(r => ({
+      labName: r.lab?.name || 'Unknown Lab',
+      patientName: r.patient?.name || 'Unknown',
+      patientPhone: r.patient?.phone || '-',
+      teeth: r.toothNumbers ? `#${r.toothNumbers}` : 'General',
+      workType: r.shade ? `${r.workType} (Shade: ${r.shade})` : r.workType,
+      sentDate: formatDateStr(r.sentDate),
+      deliveryExpected: formatDateStr(r.expectedDeliveryDate),
+      status: r.status === 'Received' ? 'Received' : 'Sent to Lab',
+      receivedDate: formatDateStr(r.receivedDate)
+    }));
+
+    const columns: ExportColumn[] = [
+      { key: 'labName', label: 'Dental Lab' },
+      { key: 'patientName', label: 'Patient Name' },
+      { key: 'patientPhone', label: 'Contact Phone' },
+      { key: 'teeth', label: 'Teeth / FDI' },
+      { key: 'workType', label: 'Work Type & Shade' },
+      { key: 'sentDate', label: 'Sent Date' },
+      { key: 'deliveryExpected', label: 'Expected Delivery' },
+      { key: 'status', label: 'Status' },
+      { key: 'receivedDate', label: 'Received Date' }
+    ];
+
+    let labTitle = 'Dental Lab Orders';
+    if (labId && labId !== 'all' && filtered.length > 0) {
+      labTitle = `${filtered[0].lab?.name || 'Lab'} Orders`;
+    }
+
+    if (format === 'csv') {
+      const csv = generateCSV(columns, flatData);
+      res.header('Content-Type', 'text/csv');
+      res.attachment(`${labTitle.toLowerCase().replace(/[^a-z0-9]/g, '_')}_export.csv`);
+      return res.send(csv);
+    } else if (format === 'xlsx') {
+      const xlsx = await generateXLSX(columns, flatData, 'Lab Orders');
+      res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.attachment(`${labTitle.toLowerCase().replace(/[^a-z0-9]/g, '_')}_export.xlsx`);
+      return res.send(xlsx);
+    } else if (format === 'pdf') {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const pdf = await generatePDF(columns, flatData, labTitle, `Date: ${todayStr} | Total Orders: ${flatData.length}`);
+      res.header('Content-Type', 'application/pdf');
+      res.attachment(`${labTitle.toLowerCase().replace(/[^a-z0-9]/g, '_')}_export.pdf`);
+      return res.send(pdf);
+    } else {
+      return res.status(400).json({ error: 'Invalid export format' });
+    }
   } catch (error) {
     next(error);
   }

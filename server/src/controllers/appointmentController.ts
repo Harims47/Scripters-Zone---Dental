@@ -1,64 +1,253 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { generateCSV, generateXLSX, generatePDF, ExportColumn } from '../services/exportService';
+
+export interface UnifiedAppointmentItem {
+  id: string;
+  source: 'DIRECT_BOOKING' | 'CLINICAL_SITTING';
+  sourceLabel: string;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  patient?: any;
+  doctorId: string | null;
+  doctorName: string;
+  providerId: string | null; // For backwards compatibility
+  date: string;
+  time: string;
+  type: string;
+  procedureName: string;
+  sittingInfo: string | null;
+  status: string;
+  notes: string;
+  photoUrl?: string | null;
+  createdAt?: any;
+}
+
+/**
+ * Builds unified appointments feed from both:
+ * 1. Registered Patient Appointments (prisma.appointment)
+ * 2. Clinical Sittings marked during Doctor Consultations (prisma.treatmentSession)
+ */
+async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentItem[]> {
+  const search = (query.search as string || '').trim().toLowerCase();
+  const status = query.status as string;
+  const date = query.date as string;
+  const doctor = query.doctor as string;
+  const source = query.source as string;
+  const procedure = (query.procedure as string || '').trim().toLowerCase();
+
+  // 1. Fetch direct appointments
+  const directAppts = await prisma.appointment.findMany({
+    orderBy: [{ date: 'asc' }, { time: 'asc' }]
+  });
+
+  // 2. Fetch clinical consulting sittings
+  const sittings = await prisma.treatmentSession.findMany({
+    where: {
+      OR: [
+        { plannedDate: { not: null } },
+        { nextSittingDate: { not: null } },
+        { status: { in: ['Planned', 'In Progress', 'Completed'] } }
+      ]
+    },
+    include: {
+      doctor: true,
+      treatmentPlanItem: {
+        include: {
+          catalogItem: true,
+          treatmentPlan: {
+            include: { patient: true }
+          }
+        }
+      }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  // Collect patient IDs to batch load patient info for direct appointments
+  const directPatientIds = Array.from(new Set(directAppts.map(a => a.patientId).filter(Boolean)));
+  const directDoctorIds = Array.from(new Set(directAppts.map(a => a.providerId).filter(Boolean) as string[]));
+
+  const [patients, staffList] = await Promise.all([
+    prisma.patient.findMany({ where: { id: { in: directPatientIds } } }),
+    prisma.staff.findMany({ where: { id: { in: directDoctorIds } } })
+  ]);
+
+  const patientMap = new Map<string, any>(patients.map(p => [p.id, p]));
+  const staffMap = new Map<string, any>(staffList.map(s => [s.id, s]));
+
+  const unified: UnifiedAppointmentItem[] = [];
+
+  // Map Direct Appointments
+  for (const a of directAppts) {
+    const pt = patientMap.get(a.patientId);
+    const doc = a.providerId ? staffMap.get(a.providerId) : null;
+
+    unified.push({
+      id: a.id,
+      source: 'DIRECT_BOOKING',
+      sourceLabel: 'Registration / Direct Booking',
+      patientId: a.patientId,
+      patientName: pt?.name || 'Unknown Patient',
+      patientPhone: pt?.phone || '-',
+      patient: pt || { name: 'Unknown Patient', phone: '-' },
+      doctorId: a.providerId || null,
+      providerId: a.providerId || null,
+      doctorName: doc?.name || 'Unassigned Doctor',
+      date: a.date,
+      time: a.time || '10:00 AM',
+      type: a.type || 'Consultation',
+      procedureName: a.type || 'Consultation',
+      sittingInfo: null,
+      status: a.status || 'Scheduled',
+      notes: a.notes || '',
+      photoUrl: a.photoUrl,
+      createdAt: a.createdAt
+    });
+  }
+
+  // Map Clinical Sittings marked while consulting
+  for (const s of sittings) {
+    const pt = s.treatmentPlanItem?.treatmentPlan?.patient;
+    const doc = s.doctor;
+    const procName = s.treatmentPlanItem?.catalogItem?.name || 'Clinical Treatment';
+    const teethTag = s.treatmentPlanItem?.toothNumbers ? ` (#${s.treatmentPlanItem.toothNumbers})` : '';
+
+    const dateObj = s.plannedDate || s.nextSittingDate || s.actualDate || s.createdAt;
+    const dateStr = dateObj ? new Date(dateObj).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+    
+    let timeStr = '10:00 AM';
+    if (s.plannedDate) {
+      const hours = new Date(s.plannedDate).getHours();
+      const mins = new Date(s.plannedDate).getMinutes();
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      const formattedH = hours % 12 || 12;
+      const formattedM = mins < 10 ? `0${mins}` : mins;
+      timeStr = `${formattedH}:${formattedM} ${ampm}`;
+    }
+
+    const sittingLabel = `Sitting ${s.sittingNumber}${s.stage ? ` • ${s.stage}` : ''}`;
+
+    let apptStatus = 'Scheduled';
+    if (s.status === 'Completed') apptStatus = 'Completed';
+    else if (s.status === 'In Progress') apptStatus = 'In Progress';
+    else if (s.status === 'Cancelled') apptStatus = 'Cancelled';
+
+    unified.push({
+      id: s.id,
+      source: 'CLINICAL_SITTING',
+      sourceLabel: 'Consultation Sitting',
+      patientId: s.treatmentPlanItem?.treatmentPlan?.patientId || '',
+      patientName: pt?.name || 'Unknown Patient',
+      patientPhone: pt?.phone || '-',
+      patient: pt || { name: 'Unknown Patient', phone: '-' },
+      doctorId: s.doctorId || null,
+      providerId: s.doctorId || null,
+      doctorName: doc?.name || 'Attending Doctor',
+      date: dateStr,
+      time: timeStr,
+      type: procName,
+      procedureName: `${procName}${teethTag}`,
+      sittingInfo: sittingLabel,
+      status: apptStatus,
+      notes: s.clinicalNotes || s.workPerformed || s.followUpInstructions || '',
+      photoUrl: null,
+      createdAt: s.createdAt
+    });
+  }
+
+  // Apply filters
+  let filtered = unified;
+
+  // Source filter ('all' | 'direct' | 'sitting')
+  if (source && source !== 'all') {
+    if (source === 'direct' || source === 'DIRECT_BOOKING') {
+      filtered = filtered.filter(u => u.source === 'DIRECT_BOOKING');
+    } else if (source === 'sitting' || source === 'CLINICAL_SITTING') {
+      filtered = filtered.filter(u => u.source === 'CLINICAL_SITTING');
+    }
+  }
+
+  // Procedure filter
+  if (procedure && procedure !== 'all-procedures' && procedure !== 'all') {
+    filtered = filtered.filter(u =>
+      u.procedureName.toLowerCase().includes(procedure) ||
+      u.type.toLowerCase().includes(procedure)
+    );
+  }
+
+  // Status filter
+  if (status && status !== 'all-status') {
+    filtered = filtered.filter(u => u.status.toLowerCase() === status.toLowerCase());
+  }
+
+  // Doctor filter
+  if (doctor && doctor !== 'all-doctors') {
+    filtered = filtered.filter(u => u.doctorId === doctor || u.providerId === doctor || u.doctorName === doctor);
+  }
+
+  // Date filter
+  if (date && date !== 'all-dates') {
+    const today = new Date();
+    const formatStr = (d: Date) => d.toISOString().split('T')[0];
+    const todayStr = formatStr(today);
+
+    if (date === 'today') {
+      filtered = filtered.filter(u => u.date === todayStr);
+    } else if (date === 'tomorrow') {
+      const tomorrow = new Date(today);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const tomorrowStr = formatStr(tomorrow);
+      filtered = filtered.filter(u => u.date === tomorrowStr);
+    } else if (date === 'next-7-days') {
+      const nextWeek = new Date(today);
+      nextWeek.setDate(nextWeek.getDate() + 7);
+      const nextWeekStr = formatStr(nextWeek);
+      filtered = filtered.filter(u => u.date >= todayStr && u.date <= nextWeekStr);
+    } else {
+      filtered = filtered.filter(u => u.date === date);
+    }
+  }
+
+  // Search filter
+  if (search) {
+    filtered = filtered.filter(u =>
+      u.patientName.toLowerCase().includes(search) ||
+      u.patientPhone.toLowerCase().includes(search) ||
+      u.procedureName.toLowerCase().includes(search) ||
+      u.doctorName.toLowerCase().includes(search) ||
+      (u.sittingInfo && u.sittingInfo.toLowerCase().includes(search)) ||
+      u.notes.toLowerCase().includes(search) ||
+      u.patientId.toLowerCase().includes(search)
+    );
+  }
+
+  // Sort chronologically by date and time
+  filtered.sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    return a.time.localeCompare(b.time);
+  });
+
+  return filtered;
+}
 
 export const getAppointments = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const isAll = req.query.all === 'true' || req.query.limit === 'all' || (!req.query.page && !req.query.limit);
     const page = isAll ? 1 : (parseInt(req.query.page as string) || 1);
     const limit = isAll ? undefined : (parseInt(req.query.limit as string) || 10);
-    const search = req.query.search as string;
-    const status = req.query.status as string;
-    const date = req.query.date as string;
-    const doctor = req.query.doctor as string;
     const skip = isAll ? undefined : (page - 1) * (limit as number);
 
-    const where: any = {};
-    if (search) {
-      where.OR = [
-        { patientId: { contains: search } },
-        { providerId: { contains: search } },
-        { notes: { contains: search } }
-      ];
-    }
-    if (status && status !== 'all-status') {
-      where.status = { equals: status };
-    }
-    if (doctor && doctor !== 'all-doctors') {
-      where.providerId = doctor;
-    }
-    if (date && date !== 'all-dates') {
-      const today = new Date();
-      const format = (d: Date) => d.toISOString().split('T')[0];
-      
-      if (date === 'today') {
-        where.date = format(today);
-      } else if (date === 'tomorrow') {
-        const tomorrow = new Date(today);
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        where.date = format(tomorrow);
-      } else if (date === 'next-7-days') {
-        const nextWeek = new Date(today);
-        nextWeek.setDate(nextWeek.getDate() + 7);
-        where.date = { gte: format(today), lte: format(nextWeek) };
-      }
-    }
+    const allRecords = await buildUnifiedAppointments(req.query);
+    const totalRecords = allRecords.length;
 
-    const [appointments, totalRecords] = await Promise.all([
-      prisma.appointment.findMany({
-        where,
-        ...(skip !== undefined ? { skip } : {}),
-        ...(limit !== undefined ? { take: limit } : {}),
-
-        orderBy: [
-          { date: 'asc' },
-          { time: 'asc' }
-        ]
-      }),
-      prisma.appointment.count({ where })
-    ]);
+    const paginated = skip !== undefined && limit !== undefined
+      ? allRecords.slice(skip, skip + limit)
+      : allRecords;
 
     return res.json({
-      data: appointments,
+      data: paginated,
       meta: {
         currentPage: page,
         pageSize: limit ?? totalRecords,
@@ -170,77 +359,48 @@ export const updateAppointment = async (req: Request, res: Response, next: NextF
   }
 };
 
-import { generateCSV, generateXLSX, generatePDF, ExportColumn } from '../services/exportService';
-
 export const exportAppointments = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const search = req.query.search as string;
-    const status = req.query.status as string;
-    const date = req.query.date as string;
-    const doctor = req.query.doctor as string;
-    const format = req.query.format as string;
+    const format = ((req.query.format as string) || 'csv').toLowerCase();
+    const appointments = await buildUnifiedAppointments(req.query);
 
-    const where: any = {};
-    if (search) {
-      where.OR = [
-        { patientId: { contains: search } },
-        { providerId: { contains: search } },
-        { notes: { contains: search } }
-      ];
-    }
-    if (status && status !== 'all-status') {
-      where.status = { equals: status };
-    }
-    if (doctor && doctor !== 'all-doctors') {
-      where.providerId = doctor;
-    }
-    if (date && date !== 'all-dates') {
-      const today = new Date();
-      const formatStr = (d: Date) => d.toISOString().split('T')[0];
-      
-      if (date === 'today') {
-        where.date = formatStr(today);
-      } else if (date === 'tomorrow') {
-        const tomorrow = new Date(today);
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        where.date = formatStr(tomorrow);
-      } else if (date === 'next-7-days') {
-        const nextWeek = new Date(today);
-        nextWeek.setDate(nextWeek.getDate() + 7);
-        where.date = { gte: formatStr(today), lte: formatStr(nextWeek) };
-      }
-    }
-
-    const appointments = await prisma.appointment.findMany({
-      where,
-      orderBy: [
-        { date: 'asc' },
-        { time: 'asc' }
-      ]
-    });
+    const flatData = appointments.map(a => ({
+      source: a.sourceLabel,
+      patientName: a.patientName,
+      patientPhone: a.patientPhone,
+      doctorName: a.doctorName,
+      date: a.date,
+      time: a.time,
+      procedure: a.procedureName,
+      sittingInfo: a.sittingInfo || '-',
+      status: a.status,
+      notes: a.notes || '-'
+    }));
 
     const columns: ExportColumn[] = [
-      { key: 'id', label: 'Appointment ID' },
-      { key: 'patientId', label: 'Patient ID' },
-      { key: 'providerId', label: 'Provider ID' },
+      { key: 'source', label: 'Source Type' },
+      { key: 'patientName', label: 'Patient Name' },
+      { key: 'patientPhone', label: 'Phone' },
+      { key: 'doctorName', label: 'Doctor' },
       { key: 'date', label: 'Date' },
       { key: 'time', label: 'Time' },
-      { key: 'type', label: 'Type' },
+      { key: 'procedure', label: 'Procedure / Purpose' },
+      { key: 'sittingInfo', label: 'Sitting Details' },
       { key: 'status', label: 'Status' }
     ];
 
     if (format === 'csv') {
-      const csv = generateCSV(columns, appointments);
+      const csv = generateCSV(columns, flatData);
       res.header('Content-Type', 'text/csv');
       res.attachment('appointments_export.csv');
       return res.send(csv);
     } else if (format === 'xlsx') {
-      const xlsx = await generateXLSX(columns, appointments, 'Appointments');
+      const xlsx = await generateXLSX(columns, flatData, 'Appointments');
       res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.attachment('appointments_export.xlsx');
       return res.send(xlsx);
     } else if (format === 'pdf') {
-      const pdf = await generatePDF(columns, appointments, 'Appointments Report', `Total Records: ${appointments.length}`);
+      const pdf = await generatePDF(columns, flatData, 'Appointments & Sittings Schedule', `Total Appointments: ${flatData.length}`);
       res.header('Content-Type', 'application/pdf');
       res.attachment('appointments_export.pdf');
       return res.send(pdf);

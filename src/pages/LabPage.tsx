@@ -29,7 +29,14 @@ import {
   Package,
   Check,
   Building2,
-  Palette
+  Palette,
+  FileText,
+  FileSpreadsheet,
+  FileDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { DentalLab, LabRequest } from '../types/domain';
@@ -47,6 +54,20 @@ const PRESET_COLORS = [
   { name: 'Slate', hex: '#475569' }
 ];
 
+function getPageNumbers(currentPage: number, totalPages: number): (number | string)[] {
+  if (totalPages <= 1) return [1];
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  if (currentPage <= 4) {
+    return [1, 2, 3, 4, 5, '...', totalPages];
+  }
+  if (currentPage >= totalPages - 3) {
+    return [1, '...', totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+  }
+  return [1, '...', currentPage - 1, currentPage, currentPage + 1, '...', totalPages];
+}
+
 export function LabPage() {
   const [labs, setLabs] = useState<DentalLab[]>([]);
   const [requests, setRequests] = useState<LabRequest[]>([]);
@@ -56,6 +77,38 @@ export function LabPage() {
 
   // Accordion open state for each lab (by lab.id)
   const [expandedLabIds, setExpandedLabIds] = useState<Record<string, boolean>>({});
+
+  // Exporting state
+  const [exporting, setExporting] = useState(false);
+
+  // Per-lab search and pagination state
+  const [labSearchQueries, setLabSearchQueries] = useState<Record<string, string>>({});
+  const [labPages, setLabPages] = useState<Record<string, number>>({});
+  const [labPageSizes, setLabPageSizes] = useState<Record<string, number>>({});
+
+  const handleExport = async (format: 'pdf' | 'xlsx' | 'csv', labId?: string) => {
+    try {
+      setExporting(true);
+      const query = new URLSearchParams();
+      query.set('format', format);
+      if (labId) query.set('labId', labId);
+      if (searchQuery) query.set('search', searchQuery);
+      if (statusFilter && statusFilter !== 'all') query.set('status', statusFilter);
+
+      const targetLab = labId ? labs.find((l) => l.id === labId) : null;
+      const baseFilename = targetLab
+        ? `${targetLab.name.toLowerCase().replace(/[^a-z0-9]/g, '_')}_orders`
+        : 'dental_lab_orders';
+
+      await api.download(`/api/labs/export?${query.toString()}`, `${baseFilename}.${format}`);
+      toast.success(`Exported ${format.toUpperCase()} successfully`);
+    } catch (err: any) {
+      console.error('Export error:', err);
+      toast.error(err.message || 'Failed to export lab data');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Lab modal state (Create / Edit)
   const [isLabModalOpen, setIsLabModalOpen] = useState(false);
@@ -420,7 +473,7 @@ export function LabPage() {
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <Button
               variant="outline"
               size="sm"
@@ -437,6 +490,48 @@ export function LabPage() {
             >
               Collapse All
             </Button>
+
+            <div className="h-4 w-px bg-slate-200 mx-1 hidden sm:block" />
+
+            {/* Global Lab Export Buttons */}
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleExport('pdf')}
+                disabled={exporting}
+                className="text-xs h-8 text-rose-700 bg-rose-50/60 hover:bg-rose-100/70 border-rose-200 font-medium cursor-pointer"
+                title="Export all lab orders to PDF"
+              >
+                <FileText className="w-3.5 h-3.5 mr-1 text-rose-600" />
+                PDF
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleExport('xlsx')}
+                disabled={exporting}
+                className="text-xs h-8 text-emerald-700 bg-emerald-50/60 hover:bg-emerald-100/70 border-emerald-200 font-medium cursor-pointer"
+                title="Export all lab orders to Excel"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                Excel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleExport('csv')}
+                disabled={exporting}
+                className="text-xs h-8 text-sky-700 bg-sky-50/60 hover:bg-sky-100/70 border-sky-200 font-medium cursor-pointer"
+                title="Export all lab orders to CSV"
+              >
+                <FileDown className="w-3.5 h-3.5 mr-1 text-sky-600" />
+                CSV
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -462,7 +557,36 @@ export function LabPage() {
       ) : (
         <div className="space-y-4">
           {uniqueLabs.map((lab) => {
-            const labRequests = filteredRequests.filter((r) => r.labId === lab.id);
+            const labSearch = (labSearchQueries[lab.id] || '').trim().toLowerCase();
+            const allLabRequests = filteredRequests.filter((r) => r.labId === lab.id);
+            const searchedLabRequests = labSearch
+              ? allLabRequests.filter((r) => {
+                  const pName = r.patient?.name?.toLowerCase() || '';
+                  const pPhone = r.patient?.phone?.toLowerCase() || '';
+                  const wt = r.workType.toLowerCase();
+                  const teeth = r.toothNumbers?.toLowerCase() || '';
+                  const shade = r.shade?.toLowerCase() || '';
+                  const inst = r.instructions?.toLowerCase() || '';
+                  const stat = r.status.toLowerCase();
+                  return (
+                    pName.includes(labSearch) ||
+                    pPhone.includes(labSearch) ||
+                    wt.includes(labSearch) ||
+                    teeth.includes(labSearch) ||
+                    shade.includes(labSearch) ||
+                    inst.includes(labSearch) ||
+                    stat.includes(labSearch)
+                  );
+                })
+              : allLabRequests;
+
+            const pageSize = labPageSizes[lab.id] || 10;
+            const currentPage = labPages[lab.id] || 1;
+            const totalPages = Math.max(1, Math.ceil(searchedLabRequests.length / pageSize));
+            const safePage = Math.min(Math.max(1, currentPage), totalPages);
+            const startIndex = (safePage - 1) * pageSize;
+            const paginatedLabRequests = searchedLabRequests.slice(startIndex, startIndex + pageSize);
+
             const isExpanded = Boolean(expandedLabIds[lab.id]);
             const labPendingCount = requests.filter((r) => r.labId === lab.id && r.status !== 'Received').length;
             const labReceivedCount = requests.filter((r) => r.labId === lab.id && r.status === 'Received').length;
@@ -587,38 +711,99 @@ export function LabPage() {
                       </div>
                     )}
 
-                    {/* Table of requests */}
-                    <div className="flex items-center justify-between pt-1 pb-0.5 border-b border-slate-200/60">
-                      <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                        <Package className="w-3.5 h-3.5" style={{ color: lab.color || '#0D9488' }} />
-                        Orders Sent to {lab.name} ({labRequests.length})
-                      </h4>
-                      <span className="text-[11px] text-slate-400">
-                        Orders tracked from patient treatment plans
-                      </span>
+                    {/* Table of requests header with per-lab search and per-lab export */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 pb-2 border-b border-slate-200/60">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                          <Package className="w-3.5 h-3.5" style={{ color: lab.color || '#0D9488' }} />
+                          Orders Sent to {lab.name} ({searchedLabRequests.length})
+                        </h4>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {/* Per-lab search input */}
+                        <div className="relative min-w-[190px] max-w-xs">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                          <Input
+                            type="text"
+                            placeholder="Search orders in this lab..."
+                            value={labSearchQueries[lab.id] || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setLabSearchQueries((prev) => ({ ...prev, [lab.id]: val }));
+                              setLabPages((prev) => ({ ...prev, [lab.id]: 1 }));
+                            }}
+                            className="h-7 text-xs pl-8 pr-2 bg-white border-slate-200 focus:border-teal-500 rounded-md"
+                          />
+                        </div>
+
+                        {/* Per-lab export buttons */}
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleExport('pdf', lab.id)}
+                            disabled={exporting || searchedLabRequests.length === 0}
+                            className="h-7 px-2 text-[11px] text-rose-700 bg-rose-50/50 hover:bg-rose-100/70 border-rose-200 font-medium cursor-pointer"
+                            title={`Export ${lab.name} orders to PDF`}
+                          >
+                            <FileText className="w-3 h-3 mr-1 text-rose-600" />
+                            PDF
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleExport('xlsx', lab.id)}
+                            disabled={exporting || searchedLabRequests.length === 0}
+                            className="h-7 px-2 text-[11px] text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100/70 border-emerald-200 font-medium cursor-pointer"
+                            title={`Export ${lab.name} orders to Excel`}
+                          >
+                            <FileSpreadsheet className="w-3 h-3 mr-1 text-emerald-600" />
+                            Excel
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleExport('csv', lab.id)}
+                            disabled={exporting || searchedLabRequests.length === 0}
+                            className="h-7 px-2 text-[11px] text-sky-700 bg-sky-50/50 hover:bg-sky-100/70 border-sky-200 font-medium cursor-pointer"
+                            title={`Export ${lab.name} orders to CSV`}
+                          >
+                            <FileDown className="w-3 h-3 mr-1 text-sky-600" />
+                            CSV
+                          </Button>
+                        </div>
+                      </div>
                     </div>
 
-                    {labRequests.length === 0 ? (
+                    {allLabRequests.length === 0 ? (
                       <div className="py-7 text-center text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">
                         No prosthetic orders sent to {lab.name} yet. Orders created in patient treatment plans with this lab will appear here.
                       </div>
+                    ) : searchedLabRequests.length === 0 ? (
+                      <div className="py-7 text-center text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">
+                        No orders match your search criteria "{labSearch}".
+                      </div>
                     ) : (
-                      <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
-                        <table className="w-full text-xs text-left">
-                          <thead className="bg-slate-50/80 text-slate-600 border-b border-slate-200 font-semibold uppercase tracking-wider text-[11px]">
-                            <tr>
-                              <th className="py-3 px-3.5">Patient</th>
-                              <th className="py-3 px-3.5">Teeth / FDI</th>
-                              <th className="py-3 px-3.5">Work Type & Shade</th>
-                              <th className="py-3 px-3.5">Sent Date</th>
-                              <th className="py-3 px-3.5">Delivery Expected</th>
-                              <th className="py-3 px-3.5">Status</th>
-                              <th className="py-3 px-3.5">Cost (₹)</th>
-                              <th className="py-3 px-3.5 text-right">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {labRequests.map((req) => {
+                      <div className="space-y-2">
+                        <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
+                          <table className="w-full text-xs text-left">
+                            <thead className="bg-slate-50/80 text-slate-600 border-b border-slate-200 font-semibold uppercase tracking-wider text-[11px]">
+                              <tr>
+                                <th className="py-3 px-3.5">Patient</th>
+                                <th className="py-3 px-3.5">Teeth / FDI</th>
+                                <th className="py-3 px-3.5">Work Type & Shade</th>
+                                <th className="py-3 px-3.5">Sent Date</th>
+                                <th className="py-3 px-3.5">Delivery Expected</th>
+                                <th className="py-3 px-3.5">Status</th>
+                                <th className="py-3 px-3.5 text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {paginatedLabRequests.map((req) => {
                               const overdue = isOverdue(req.expectedDeliveryDate, req.status);
                               const isReceived = req.status === 'Received';
 
@@ -712,11 +897,6 @@ export function LabPage() {
                                     )}
                                   </td>
 
-                                  {/* Cost */}
-                                  <td className="py-3 px-3.5 font-semibold text-slate-700">
-                                    {req.cost ? `₹${req.cost.toLocaleString()}` : '—'}
-                                  </td>
-
                                   {/* Action: Receive button */}
                                   <td className="py-3 px-3.5 text-right">
                                     {isReceived ? (
@@ -751,7 +931,99 @@ export function LabPage() {
                           </tbody>
                         </table>
                       </div>
-                    )}
+
+                      {/* Per-lab Pagination Bar (matching existing standard pagination across pages) */}
+                      {searchedLabRequests.length > 0 && (
+                        <div className="flex flex-col sm:flex-row items-center justify-between px-2 py-3.5 gap-4 w-full min-w-0 border-t border-slate-100 mt-2">
+                          <div className="text-sm text-slate-500 w-full sm:w-auto text-center sm:text-left font-medium">
+                            Total {searchedLabRequests.length} record(s)
+                          </div>
+                          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5 w-full sm:w-auto">
+                            <div className="flex items-center space-x-2">
+                              <p className="text-sm font-medium text-slate-700 whitespace-nowrap">Rows per page</p>
+                              <select
+                                value={pageSize}
+                                onChange={(e) => {
+                                  const newSize = Number(e.target.value);
+                                  setLabPageSizes((prev) => ({ ...prev, [lab.id]: newSize }));
+                                  setLabPages((prev) => ({ ...prev, [lab.id]: 1 }));
+                                }}
+                                className="h-8 px-2 border border-slate-200 rounded-md bg-white text-xs text-slate-700 cursor-pointer focus:outline-none focus:ring-1 focus:ring-teal-500 shadow-2xs"
+                              >
+                                {[5, 10, 25, 50, 100].map((sz) => (
+                                  <option key={sz} value={sz}>{sz}</option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex w-[100px] items-center justify-center text-sm font-medium text-slate-700">
+                              Page {safePage} of {totalPages}
+                            </div>
+                            <div className="flex items-center space-x-1.5">
+                              <Button
+                                variant="outline"
+                                className="hidden h-8 w-8 p-0 lg:flex"
+                                onClick={() => setLabPages((prev) => ({ ...prev, [lab.id]: 1 }))}
+                                disabled={safePage <= 1}
+                              >
+                                <span className="sr-only">Go to first page</span>
+                                <ChevronsLeft className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="outline"
+                                className="h-8 w-8 p-0"
+                                onClick={() => setLabPages((prev) => ({ ...prev, [lab.id]: safePage - 1 }))}
+                                disabled={safePage <= 1}
+                              >
+                                <span className="sr-only">Go to previous page</span>
+                                <ChevronLeft className="h-4 w-4" />
+                              </Button>
+
+                              {/* Numbered page buttons 1 2 3 */}
+                              {getPageNumbers(safePage, totalPages).map((p, idx) =>
+                                p === '...' ? (
+                                  <span key={`ellipsis-${idx}`} className="px-1.5 text-xs text-slate-400 select-none">
+                                    ...
+                                  </span>
+                                ) : (
+                                  <Button
+                                    key={`page-${p}`}
+                                    variant={safePage === p ? "default" : "outline"}
+                                    className={`h-8 w-8 p-0 text-xs font-semibold ${
+                                      safePage === p
+                                        ? "bg-teal-600 hover:bg-teal-700 text-white border-teal-600"
+                                        : "text-slate-700 hover:bg-slate-100"
+                                    }`}
+                                    onClick={() => setLabPages((prev) => ({ ...prev, [lab.id]: p as number }))}
+                                  >
+                                    {p}
+                                  </Button>
+                                )
+                              )}
+
+                              <Button
+                                variant="outline"
+                                className="h-8 w-8 p-0"
+                                onClick={() => setLabPages((prev) => ({ ...prev, [lab.id]: safePage + 1 }))}
+                                disabled={safePage >= totalPages}
+                              >
+                                <span className="sr-only">Go to next page</span>
+                                <ChevronRight className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="outline"
+                                className="hidden h-8 w-8 p-0 lg:flex"
+                                onClick={() => setLabPages((prev) => ({ ...prev, [lab.id]: totalPages }))}
+                                disabled={safePage >= totalPages}
+                              >
+                                <span className="sr-only">Go to last page</span>
+                                <ChevronsRight className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   </div>
                 )}
               </div>

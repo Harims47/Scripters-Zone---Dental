@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Users, Receipt, CheckCircle, Search, Calendar, CheckCircle2, Pencil, Eye, Send, CreditCard, Activity, XCircle, Trash2, Camera, AlertTriangle, ArrowRightLeft, FileText, Tag, Pill } from 'lucide-react';
+import { Users, Receipt, CheckCircle, Search, Calendar, CheckCircle2, Pencil, Eye, Send, CreditCard, Activity, XCircle, Camera, AlertTriangle, ArrowRightLeft, FileText, Tag, Pill } from 'lucide-react';
 import { useClinicContext } from '../context/ClinicContext';
 import { soundService } from '../lib/soundUtils';
 import { api } from '../lib/api';
@@ -55,7 +55,7 @@ function isVisitOnDate(v: any, targetDate: string): boolean {
 }
 
 export function ReceptionDeskPage() {
-  const { queue, visits, patients, staff, refreshClinicOperations, startVisit, updateVisit, assignDoctor, appointments, addAppointment, confirmAppointmentArrival, addPatient, updatePatient, prescriptions, dispensings, completeDispensing, recordPayment, medicines, payments, cancelVisit, deleteVisit, consultations, transferVisitsToNextDay } = useClinicContext();
+  const { queue, visits, patients, staff, refreshClinicOperations, startVisit, updateVisit, assignDoctor, appointments, addAppointment, confirmAppointmentArrival, addPatient, updatePatient, prescriptions, dispensings, completeDispensing, recordPayment, medicines, payments, cancelVisit, consultations, transferVisitsToNextDay } = useClinicContext();
 
   // Selected Queue Date (defaults to today)
   const todayStr = new Date().toISOString().split('T')[0];
@@ -159,7 +159,6 @@ export function ReceptionDeskPage() {
   const [historyPatientId, setHistoryPatientId] = useState<string | null>(null);
 
   // Modals for Phase 9.1
-  const [deleteVisitId, setDeleteVisitId] = useState<string | null>(null);
   const [registrationSuccessData, setRegistrationSuccessData] = useState<{ patientId: string, name: string } | null>(null);
   const [confirmAssignData, setConfirmAssignData] = useState<{ queueId: string, doctorId: string, doctorName: string } | null>(null);
 
@@ -433,41 +432,11 @@ export function ReceptionDeskPage() {
         };
       });
 
-      // 3. Appointments scheduled for today that haven't arrived/checked in
-      const todayVisitApptIds = new Set(visits.filter(v => isVisitOnDate(v, selectedDate) && v.appointmentId).map(v => v.appointmentId));
-      const todayPendingAppointments = appointments.filter(a =>
-        a.date === selectedDate &&
-        a.status !== 'Cancelled' &&
-        !todayVisitApptIds.has(a.id) &&
-        !queue.some(q => q.patientId === a.patientId)
-      ).map((appt, idx) => {
-        const p = patients.find(pat => pat.id === appt.patientId);
-        const d = doctors.find(doc => doc.id === appt.providerId) || staff.find(s => s.id === appt.providerId);
-        const isPriority = appt.notes?.includes('[Transferred');
-        return {
-          id: appt.id,
-          visitId: '',
-          patientId: appt.patientId,
-          patientName: p?.name || 'Unknown',
-          patientPhone: p?.phone || '',
-          visitType: 'Appointment',
-          token: `${queueItems.length + inactiveItems.length + idx + 1}`,
-          doctor: d?.name || 'Unassigned',
-          reasonForVisit: appt.notes || appt.type || 'Consultation',
-          stage: isPriority ? 'Next Day' : 'Waiting',
-          paymentStatus: '—',
-          rawStatus: 'Waiting',
-          arrivalTime: appt.time || '09:00',
-          rawVisit: null,
-          rawQueue: null,
-          isTransferred: isPriority
-        };
-      });
-
-      data = [...queueItems, ...inactiveItems, ...todayPendingAppointments];
+      // 3. Reception Desk only shows actual visits (no auto-injected appointments)
+      data = [...queueItems, ...inactiveItems];
     } else {
       // Viewing Previous Days (selectedDate < todayStr) or Future Days (selectedDate > todayStr)
-      // 1. All actual visits that took place on this date
+      // Actual visits that took place / are registered on this date
       const dateVisits = visits.filter(v => isVisitOnDate(v, selectedDate));
       const visitedApptIds = new Set(dateVisits.map(v => v.appointmentId).filter(Boolean));
 
@@ -529,44 +498,8 @@ export function ReceptionDeskPage() {
         };
       });
 
-      // 2. Standalone appointments on selectedDate:
-      // Only for future days (selectedDate > todayStr) do we display upcoming scheduled appointments as Waiting.
-      // For past days (selectedDate < todayStr), we ONLY show actual recorded visits that took place.
-      if (selectedDate > todayStr) {
-        const futureAppointments = appointments.filter(a =>
-          a.date === selectedDate &&
-          a.status !== 'Cancelled' &&
-          !visitedApptIds.has(a.id)
-        ).map((appt, idx) => {
-          const p = patients.find(pat => pat.id === appt.patientId);
-          const d = doctors.find(doc => doc.id === appt.providerId) || staff.find(s => s.id === appt.providerId);
-          const isPriority = appt.notes?.includes('[Transferred');
-
-          return {
-            id: appt.id,
-            visitId: '',
-            patientId: appt.patientId,
-            patientName: p?.name || 'Unknown',
-            patientPhone: p?.phone || '',
-            visitType: 'Appointment',
-            token: `${visitItems.length + idx + 1}`,
-            doctor: d?.name || 'Unassigned',
-            reasonForVisit: appt.notes || appt.type || 'General Checkup',
-            stage: isPriority ? 'Next Day' : 'Waiting',
-            paymentStatus: '—',
-            rawStatus: 'Waiting',
-            arrivalTime: appt.time || '09:00',
-            rawVisit: null,
-            rawQueue: null,
-            isTransferred: isPriority
-          };
-        });
-
-        data = [...visitItems, ...futureAppointments];
-      } else {
-        // Past days: ONLY actual visits that took place on this date
-        data = visitItems;
-      }
+      // Reception Desk displays only actual registered visits
+      data = visitItems;
     }
 
     if (stageFilter && stageFilter !== 'all') {
@@ -607,7 +540,7 @@ export function ReceptionDeskPage() {
     });
 
     return data;
-  }, [queue, visits, patients, doctors, staff, appointments, payments, search, stageFilter, visitTypeFilter, selectedDate, todayStr]);
+  }, [queue, visits, patients, doctors, staff, payments, search, stageFilter, visitTypeFilter, selectedDate, todayStr]);
 
   const columns: ColumnDef<any>[] = [
     {
@@ -854,20 +787,6 @@ export function ReceptionDeskPage() {
                 </Button>
               );
             })()}
-
-            {/* Delete Visit */}
-            <Button
-              size="icon"
-              variant="ghost"
-              className="w-8 h-8 text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-              title="Delete Visit"
-              onClick={(e) => {
-                e.preventDefault(); e.stopPropagation();
-                handleDeleteVisit(row.original.visitId, row.original.patientName);
-              }}
-            >
-              <Trash2 className="w-4 h-4" />
-            </Button>
           </div>
         );
       }
@@ -903,75 +822,6 @@ export function ReceptionDeskPage() {
         });
       } else {
         MySwal.fire('Error', res.error || 'Failed to cancel the visit', 'error');
-      }
-    }
-  };
-
-  const handleDeleteVisit = async (visitId: string, patientName?: string) => {
-    const result = await MySwal.fire({
-      title: 'Delete this visit?',
-      text: `Are you sure you want to permanently delete the visit for "${patientName || 'this patient'}"? This will remove it from the reception desk and queue.`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Yes, Delete',
-      cancelButtonText: 'Cancel',
-      confirmButtonColor: '#e11d48', // rose-600
-      cancelButtonColor: '#94a3b8', // slate-400
-      customClass: {
-        popup: 'rounded-2xl',
-        confirmButton: 'rounded-lg font-semibold px-6 py-2',
-        cancelButton: 'rounded-lg font-semibold px-6 py-2'
-      }
-    });
-
-    if (result.isConfirmed) {
-      const res = await deleteVisit(visitId);
-      if (res.success) {
-        toast.success('Visit record deleted successfully');
-        setSelectedWaitingIds(prev => prev.filter(id => id !== visitId));
-      } else {
-        MySwal.fire('Cannot Delete Visit', res.error || 'Failed to delete the visit', 'error');
-      }
-    }
-  };
-
-  const handleDeleteSelectedVisits = async () => {
-    if (selectedWaitingIds.length === 0) return;
-
-    const result = await MySwal.fire({
-      title: `Delete ${selectedWaitingIds.length} selected visit${selectedWaitingIds.length > 1 ? 's' : ''}?`,
-      text: `Are you sure you want to permanently delete these ${selectedWaitingIds.length} visit records? This will remove them from the reception desk and queue.`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Yes, Delete All',
-      cancelButtonText: 'Cancel',
-      confirmButtonColor: '#e11d48',
-      cancelButtonColor: '#94a3b8',
-      customClass: {
-        popup: 'rounded-2xl',
-        confirmButton: 'rounded-lg font-semibold px-6 py-2',
-        cancelButton: 'rounded-lg font-semibold px-6 py-2'
-      }
-    });
-
-    if (result.isConfirmed) {
-      let successCount = 0;
-      const failedErrors: string[] = [];
-      for (const id of selectedWaitingIds) {
-        const res = await deleteVisit(id);
-        if (res.success) {
-          successCount++;
-        } else {
-          failedErrors.push(res.error || `Failed to delete ${id}`);
-        }
-      }
-
-      setSelectedWaitingIds([]);
-      if (successCount > 0) {
-        toast.success(`${successCount} visit record${successCount > 1 ? 's' : ''} deleted successfully`);
-      }
-      if (failedErrors.length > 0) {
-        MySwal.fire('Deletion Notice', `${failedErrors.length} visit(s) could not be deleted: ${failedErrors[0]}`, 'warning');
       }
     }
   };
@@ -1705,15 +1555,6 @@ export function ReceptionDeskPage() {
                   </Button>
                   <Button
                     size="sm"
-                    variant="outline"
-                    className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800 font-semibold text-xs flex items-center gap-1.5"
-                    onClick={handleDeleteSelectedVisits}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete Selected ({selectedWaitingIds.length})
-                  </Button>
-                  <Button
-                    size="sm"
                     className="bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-sm flex items-center gap-1.5"
                     onClick={() => setIsTransferDialogOpen(true)}
                   >
@@ -2019,20 +1860,6 @@ export function ReceptionDeskPage() {
               setIsRegisterOpen(false);
               resetRegistrationForm();
             }}>OK</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={!!deleteVisitId} onOpenChange={open => !open && setDeleteVisitId(null)}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle>Delete Visit</DialogTitle>
-            <DialogDescription>
-              Visit deletion is currently disabled to maintain financial and clinical audit trails. Please contact the administrator for corrections.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-4">
-            <Button variant="default" onClick={() => setDeleteVisitId(null)}>Understood</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

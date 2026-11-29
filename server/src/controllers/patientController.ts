@@ -62,6 +62,119 @@ export const getPatientById = async (req: Request, res: Response, next: NextFunc
   }
 };
 
+export const deletePatient = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const patient = await prisma.patient.findUnique({
+      where: { id }
+    });
+    if (!patient) {
+      return res.status(404).json({ error: 'Patient not found' });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // 1. Fetch visits for this patient
+      const visits = await tx.visit.findMany({
+        where: { patientId: id },
+        select: { id: true }
+      });
+      const visitIds = visits.map((v) => v.id);
+
+      // 2. Delete queue entries
+      if (visitIds.length > 0) {
+        await tx.queueEntry.deleteMany({
+          where: {
+            OR: [
+              { visitId: { in: visitIds } },
+              { patientId: id }
+            ]
+          }
+        });
+      } else {
+        await tx.queueEntry.deleteMany({ where: { patientId: id } });
+      }
+
+      // 3. For all visits, delete dispensing and prescription items
+      if (visitIds.length > 0) {
+        const dispensings = await tx.dispensing.findMany({
+          where: { visitId: { in: visitIds } },
+          select: { id: true }
+        });
+        if (dispensings.length > 0) {
+          const dispensingIds = dispensings.map((d) => d.id);
+          await tx.dispensingItem.deleteMany({ where: { dispensingId: { in: dispensingIds } } });
+          await tx.dispensing.deleteMany({ where: { id: { in: dispensingIds } } });
+        }
+
+        const prescriptions = await tx.prescription.findMany({
+          where: { visitId: { in: visitIds } },
+          select: { id: true }
+        });
+        if (prescriptions.length > 0) {
+          const prescriptionIds = prescriptions.map((p) => p.id);
+          await tx.prescriptionItem.deleteMany({ where: { prescriptionId: { in: prescriptionIds } } });
+          await tx.prescription.deleteMany({ where: { id: { in: prescriptionIds } } });
+        }
+
+        // Consultations
+        await tx.consultation.deleteMany({ where: { visitId: { in: visitIds } } });
+      }
+
+      // 4. Payments
+      await tx.payment.deleteMany({ where: { patientId: id } });
+
+      // 5. Treatment Plans, Items, Sessions, LabRequests
+      const plan = await tx.treatmentPlan.findUnique({
+        where: { patientId: id },
+        include: { items: { select: { id: true } } }
+      });
+      if (plan) {
+        const itemIds = plan.items.map((i) => i.id);
+        if (itemIds.length > 0) {
+          await tx.treatmentSession.deleteMany({ where: { treatmentPlanItemId: { in: itemIds } } });
+          await tx.labRequest.deleteMany({ where: { treatmentPlanItemId: { in: itemIds } } });
+          await tx.treatmentPlanItem.deleteMany({ where: { treatmentPlanId: plan.id } });
+        }
+        await tx.treatmentPlan.delete({ where: { id: plan.id } });
+      }
+
+      if (visitIds.length > 0) {
+        await tx.treatmentSession.deleteMany({ where: { visitId: { in: visitIds } } });
+      }
+      await tx.labRequest.deleteMany({ where: { patientId: id } });
+      await tx.dentalImage.deleteMany({ where: { patientId: id } });
+      await tx.externalDoctorAdvice.deleteMany({ where: { patientId: id } });
+      await tx.reimbursementDocument.deleteMany({ where: { patientId: id } });
+      await tx.notification.deleteMany({ where: { patientId: id } });
+
+      // 6. Delete visits
+      if (visitIds.length > 0) {
+        await tx.visit.deleteMany({ where: { id: { in: visitIds } } });
+      }
+
+      // 7. Delete appointments
+      await tx.appointment.deleteMany({ where: { patientId: id } });
+
+      // 8. Historical migration references
+      await tx.historicalMigrationRecord.updateMany({
+        where: { matchedPatientId: id },
+        data: { matchedPatientId: null }
+      });
+      await tx.historicalMigrationRecord.updateMany({
+        where: { importedPatientId: id },
+        data: { importedPatientId: null }
+      });
+
+      // 9. Delete the patient
+      await tx.patient.delete({ where: { id } });
+    });
+
+    return res.json({ success: true, message: 'Patient record and all associated clinical history deleted successfully', id });
+  } catch (error) {
+    next(error);
+  }
+};
+
 import { saveImageToDisk, deleteStoredFile } from '../services/fileStorageService';
 
 export const createPatient = async (req: Request, res: Response, next: NextFunction) => {

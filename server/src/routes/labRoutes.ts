@@ -9,13 +9,17 @@ import {
   createLabRequest,
   updateLabRequest,
   receiveLabRequest,
-  deleteLabRequest
+  deleteLabRequest,
+  exportLabOrders
 } from '../controllers/labController';
 
 const router = Router();
 
 // Protect all lab endpoints with auth
 router.use(requireAuth);
+
+// Lab Export (PDF, Excel, CSV)
+router.get('/export', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), exportLabOrders);
 
 // Lab Requests (Must precede parameterized /:id routes to prevent route collisions)
 router.get('/requests', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getLabRequests);

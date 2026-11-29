@@ -9,6 +9,7 @@ import {
   formatCurrency,
   formatHumanDate,
   resolveLogoPath,
+  resolveSignaturePath,
   cleanDoctorName,
   numberToWordsIndian,
   formatStaffRoleOrName
@@ -83,6 +84,7 @@ export interface ReceiptData {
   receiptNo: string;
   receivedBy: string;
   doctorName?: string;
+  doctorRegNo?: string;
   paymentNotes?: string;
   discount?: number;
   discountReason?: string;
@@ -101,6 +103,7 @@ export interface InvoiceData {
   patientId?: string; // NEVER exposed on PDF
   patientPhone?: string;
   doctorName?: string;
+  doctorRegNo?: string;
   consultationFee: number;
   treatmentFee: number;
   medicineCost: number;
@@ -220,6 +223,7 @@ export const generatePrescriptionPDF = async (data: PrescriptionData): Promise<B
     const docName = data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A'
       ? cleanDoctorName(data.doctorName)
       : 'Dr. N MOHAMED RAFI B D S';
+    const docRegNo = data.doctorRegNo || '1305';
 
     // Unified Info Card — strictly authentic clinical metadata (no dummy departments or fabricated values)
     const patientItems = [
@@ -231,12 +235,9 @@ export const generatePrescriptionPDF = async (data: PrescriptionData): Promise<B
 
     const metaItems: { label: string; value: string }[] = [
       { label: 'Prescription Date :', value: formatHumanDate(data.visitDate) },
-      { label: 'Doctor In-Charge :', value: docName }
+      { label: 'Doctor In-Charge :', value: docName },
+      { label: 'Doctor Reg. No :', value: docRegNo }
     ];
-
-    if (data.doctorRegNo) {
-      metaItems.push({ label: 'Doctor Reg. No :', value: data.doctorRegNo });
-    }
 
     if (data.diagnosis && data.diagnosis.trim()) {
       metaItems.push({ label: 'Chief Complaint :', value: data.diagnosis.trim() });
@@ -437,18 +438,32 @@ export const generatePrescriptionPDF = async (data: PrescriptionData): Promise<B
       .text('Authorized Signatory', sigX, lowerY + 9, { width: sigW, align: 'right' });
 
     const sigLineY = lowerY + 54;
+
+    // Render digital signature image right above the signature line
+    const sigPath = resolveSignaturePath();
+    if (sigPath && fs.existsSync(sigPath)) {
+      try {
+        const pSigW = 100;
+        const pSigH = 25;
+        doc.image(sigPath, sigX + sigW - pSigW, sigLineY - pSigH - 2, { width: pSigW, height: pSigH });
+      } catch (err) {
+        console.error('Failed to render signature in prescription:', err);
+      }
+    }
+
     doc.moveTo(sigX + 10, sigLineY).lineTo(sigX + sigW, sigLineY).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
 
     doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.primaryNavy)
       .text(docName, sigX, sigLineY + 6, { width: sigW, align: 'right' });
 
     doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
-      .text('Dental Surgeon', sigX, sigLineY + 19, { width: sigW, align: 'right' })
-      .text(branding.name, sigX, sigLineY + 30, { width: sigW, align: 'right' });
+      .text('Dental Surgeon', sigX, sigLineY + 18, { width: sigW, align: 'right' })
+      .text(`Reg. No: ${docRegNo}`, sigX, sigLineY + 29, { width: sigW, align: 'right' })
+      .text(branding.name, sigX, sigLineY + 40, { width: sigW, align: 'right' });
 
     if (branding.phone) {
       doc.font(PDF_THEME.fonts.regular).fontSize(7.5).fillColor(PDF_THEME.colors.textLight)
-        .text(`Ph: ${branding.phone}`, sigX, sigLineY + 41, { width: sigW, align: 'right' });
+        .text(`Ph: ${branding.phone}`, sigX, sigLineY + 51, { width: sigW, align: 'right' });
     }
 
     // Finalize with two-pass footers (Clinic info, disclaimer & Page X of Y)
@@ -690,6 +705,8 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
       doc,
       {
         name: docName,
+        title: 'Dental Surgeon',
+        regNo: data.doctorRegNo || '1305',
         clinicName: branding.name,
         phone: branding.phone,
         email: branding.email
@@ -747,12 +764,16 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
       { label: 'Phone No :', value: data.patientPhone || '—' }
     ];
 
+    const docName = data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A'
+      ? cleanDoctorName(data.doctorName)
+      : 'Dr. N MOHAMED RAFI B D S';
+    const docRegNo = data.doctorRegNo || '1305';
+
     const metaItems = [
       { label: 'Invoice No :', value: data.invoiceNumber },
       { label: 'Invoice Date :', value: formatHumanDate(data.visitDate) },
-      ...(data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A'
-        ? [{ label: 'Doctor :', value: cleanDoctorName(data.doctorName) }]
-        : []),
+      { label: 'Doctor :', value: docName },
+      { label: 'Doctor Reg. No :', value: docRegNo },
       { label: 'Payment Status :', value: data.status }
     ];
 
@@ -864,19 +885,19 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
     currentY += 16;
 
     // Doctor Signature
-    if (data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A') {
-      renderSignatureBlock(
-        doc,
-        {
-          name: data.doctorName,
-          clinicName: branding.name,
-          phone: branding.phone,
-          email: branding.email
-        },
-        currentY,
-        margin
-      );
-    }
+    renderSignatureBlock(
+      doc,
+      {
+        name: docName,
+        title: 'Dental Surgeon',
+        regNo: docRegNo,
+        clinicName: branding.name,
+        phone: branding.phone,
+        email: branding.email
+      },
+      currentY,
+      margin
+    );
 
     // Finalize two-pass footers
     finalizeDocumentWithFooters(doc, branding, { margin });
@@ -924,13 +945,16 @@ export const generateReimbursementPDF = (data: ReimbursementPDFData): Promise<Bu
       { label: 'Phone No :', value: data.patientPhone || '—' }
     ];
 
+    const docName = data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A'
+      ? cleanDoctorName(data.doctorName)
+      : 'Dr. N MOHAMED RAFI B D S';
+    const docRegNo = data.doctorRegNo || '1305';
+
     const metaItems = [
       { label: 'Doc Number :', value: data.documentNumber || '—' },
       { label: 'Claim Date :', value: formatHumanDate(data.documentDate) },
-      ...(data.doctorName && data.doctorName !== 'Doctor'
-        ? [{ label: 'Treating Doctor :', value: cleanDoctorName(data.doctorName) }]
-        : [{ label: 'Treating Doctor :', value: '—' }]),
-      ...(data.doctorRegNo ? [{ label: 'Reg Number :', value: data.doctorRegNo }] : [])
+      { label: 'Treating Doctor :', value: docName },
+      { label: 'Doctor Reg. No :', value: docRegNo }
     ];
 
     currentY = renderUnifiedInfoCard(doc, {
@@ -979,22 +1003,20 @@ export const generateReimbursementPDF = (data: ReimbursementPDFData): Promise<Bu
     }
 
     // Signature Block anchored nicely towards the bottom
-    if (data.doctorName && data.doctorName !== 'Doctor') {
-      renderSignatureBlock(
-        doc,
-        {
-          name: data.doctorName,
-          title: 'Dental Surgeon',
-          clinicName: branding.name,
-          phone: branding.phone,
-          email: branding.email,
-          regNo: data.doctorRegNo || undefined
-        },
-        currentY + 20,
-        margin,
-        { alignBottom: true }
-      );
-    }
+    renderSignatureBlock(
+      doc,
+      {
+        name: docName,
+        title: 'Dental Surgeon',
+        clinicName: branding.name,
+        phone: branding.phone,
+        email: branding.email,
+        regNo: docRegNo
+      },
+      currentY + 20,
+      margin,
+      { alignBottom: true }
+    );
 
     finalizeDocumentWithFooters(doc, branding, {
       margin,

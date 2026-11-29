@@ -74,15 +74,15 @@ export function Sidebar({ className, onNavigate, isCollapsed = false, onToggleCo
     
     // Phase 9: Hide modules that are merged into Reception Desk
     if (currentUser.role === 'Receptionist') {
-      const hiddenForMerged = ['/appointments', '/queue', '/billing']
+      const hiddenForMerged = ['/queue', '/billing']
       if (hiddenForMerged.includes(item.href)) {
         return false
       }
     }
     
-    // Head Doctor uses Reception Desk for Billing/Appointments
+    // Head Doctor uses Reception Desk for Billing
     if (currentUser.role === 'Head Doctor') {
-      const hiddenForMerged = ['/appointments', '/billing']
+      const hiddenForMerged = ['/billing']
       if (hiddenForMerged.includes(item.href)) {
         return false
       }

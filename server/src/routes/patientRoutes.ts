@@ -7,6 +7,7 @@ import {
   getPatientById,
   createPatient,
   updatePatient,
+  deletePatient,
   exportPatients
 } from '../controllers/patientController';
 import {
@@ -30,5 +31,6 @@ router.get('/', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getPa
 router.get('/:id', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getPatientById);
 router.post('/', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), validateRequest(createPatientSchema), createPatient);
 router.patch('/:id', requireRole('Head Doctor', 'Receptionist'), validateRequest(updatePatientSchema), updatePatient);
+router.delete('/:id', requireRole('Head Doctor'), deletePatient);
 
 export default router;

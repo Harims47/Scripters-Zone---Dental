@@ -25,6 +25,7 @@ interface ClinicContextType {
   
   addPatient: (patientData: Omit<Patient, 'id'>) => Promise<Patient>
   updatePatient?: (id: string, updates: Partial<Patient>) => Promise<void>
+  deletePatient: (id: string) => Promise<{ success: boolean; error?: string }>
   addAppointment: (appointment: Omit<Appointment, 'id'>) => Promise<Appointment>
   updateAppointment: (appointment: Partial<Appointment>) => Promise<void>
   confirmAppointmentArrival: (appointmentId: string, reasonForVisit?: string) => Promise<{ success: boolean, visitId?: string, error?: string }>
@@ -263,6 +264,22 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     const res = await api.patch<Patient>(`/api/patients/${id}`, updates)
     const patient = (res as any).data || res;
     setPatients(prev => prev.map(p => p.id === id ? patient : p))
+  }
+
+  const deletePatient = async (id: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      await api.delete(`/api/patients/${id}`)
+      setPatients(prev => prev.filter(p => p.id !== id))
+      setVisits(prev => prev.filter(v => v.patientId !== id))
+      setQueue(prev => prev.filter(q => q.patientId !== id))
+      setAppointments(prev => prev.filter(a => a.patientId !== id))
+      return { success: true }
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.response?.data?.error || err?.message || 'Failed to delete patient'
+      }
+    }
   }
 
   const addAppointment = async (appointmentData: Omit<Appointment, 'id'>) => {
@@ -645,7 +662,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     <ClinicContext.Provider value={{
       patients, appointments, visits, queue, consultations, prescriptions, dispensings, payments, medicines,
       staff, reloadPatients, reloadStaff, reloadInventory, refreshClinicOperations, updateStaffAttendance,
-      addPatient, updatePatient, addAppointment, updateAppointment, confirmAppointmentArrival, startVisit, updateVisit, cancelVisit, deleteVisit, transferVisitsToNextDay,
+      addPatient, updatePatient, deletePatient, addAppointment, updateAppointment, confirmAppointmentArrival, startVisit, updateVisit, cancelVisit, deleteVisit, transferVisitsToNextDay,
         assignDoctor,
         normalizePhone,
         callPatient, startConsultationFlow, saveConsultation, savePrescription, completeDispensing, recordPayment, adjustMedicineStock

@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { UserPlus, AlertCircle, Calendar, Camera, Eye, Play, Upload, AlertTriangle } from 'lucide-react';
+import { UserPlus, AlertCircle, Calendar, Camera, Eye, Play, Upload, AlertTriangle, Trash2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import Swal from 'sweetalert2';
+import withReactContent from 'sweetalert2-react-content';
 import { DataTable } from '../components/data-table/data-table';
 import { DataTableToolbar } from '../components/data-table/data-table-toolbar';
 import { DataTableEmpty } from '../components/data-table/data-table';
@@ -28,9 +30,12 @@ import { useAuth } from '../context/AuthContext';
 import { PatientImportModal } from '../components/patients/PatientImportModal';
 import { api } from '../lib/api';
 
+const MySwal = withReactContent(Swal);
+
 export function PatientsPage() {
   const { currentUser } = useAuth();
-  const { visits, staff, addPatient, updatePatient, startVisit, updateVisit, normalizePhone } = useClinicContext();
+  const isHeadDoctor = currentUser?.role === 'Head Doctor';
+  const { visits, staff, addPatient, updatePatient, deletePatient, reloadPatients, startVisit, updateVisit, normalizePhone } = useClinicContext();
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -257,6 +262,42 @@ export function PatientsPage() {
     }
   };
 
+  const handleDeletePatient = async (patient: Patient) => {
+    const result = await MySwal.fire({
+      title: 'Delete Patient Record?',
+      html: `Are you sure you want to permanently delete patient <b>${patient.name}</b> (ID: ${patient.id.slice(0, 8)})?<br/><br/><span class="text-xs text-rose-600 font-semibold">⚠️ Warning: This will permanently delete all clinical history, visits, prescriptions, appointments, and billing data for this patient. This action cannot be undone.</span>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, Delete',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#e11d48',
+      cancelButtonColor: '#64748b',
+      focusCancel: true
+    });
+
+    if (result.isConfirmed) {
+      try {
+        const res = await deletePatient(patient.id);
+        if (res.success) {
+          toast.success(`Patient "${patient.name}" deleted successfully.`);
+          if (selectedPatient?.id === patient.id) {
+            setDrawerOpen(false);
+            setSelectedPatient(null);
+          }
+          if (historyModalPatient?.id === patient.id) {
+            setHistoryModalPatient(null);
+          }
+          fetchPatients(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterGender);
+          reloadPatients?.();
+        } else {
+          MySwal.fire('Cannot Delete Patient', res.error || 'Failed to delete the patient record.', 'error');
+        }
+      } catch (err: any) {
+        MySwal.fire('Error', err?.message || 'Failed to delete patient', 'error');
+      }
+    }
+  };
+
   const columns: ColumnDef<Patient>[] = [
     {
       accessorKey: "name",
@@ -315,7 +356,7 @@ export function PatientsPage() {
       id: "actions",
       header: () => <div className="text-right">Actions</div>,
       cell: ({ row }) => (
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-1.5">
           <Button
             size="icon"
             variant="ghost"
@@ -329,6 +370,21 @@ export function PatientsPage() {
           >
             <Eye className="w-4 h-4" />
           </Button>
+          {isHeadDoctor && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleDeletePatient(row.original);
+              }}
+              title="Delete Patient Record (Head Doctor Only)"
+              aria-label="Delete patient record"
+            >
+              <Trash2 className="w-4 h-4" />
+            </Button>
+          )}
         </div>
       )
     }
@@ -711,6 +767,17 @@ export function PatientsPage() {
                     <Button onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto bg-rose-500 hover:bg-rose-600 text-white shadow-sm border-0">
                       Close
                     </Button>
+                    {isHeadDoctor && (
+                      <Button
+                        variant="outline"
+                        onClick={() => selectedPatient && handleDeletePatient(selectedPatient)}
+                        className="w-full sm:w-auto border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                        title="Delete Patient Record (Head Doctor Only)"
+                      >
+                        <Trash2 className="w-4 h-4 mr-1.5" />
+                        Delete Patient
+                      </Button>
+                    )}
                     <Button 
                       onClick={() => {
                         setDrawerMode('edit');

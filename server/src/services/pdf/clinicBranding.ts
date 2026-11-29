@@ -8,6 +8,7 @@ export interface ClinicBranding {
   phone?: string;
   email?: string;
   logoPath?: string | null;
+  signaturePath?: string | null;
 }
 
 /**
@@ -37,6 +38,29 @@ export const resolveLogoPath = (): string | null => {
 };
 
 /**
+ * Resolves the doctor's digital signature asset on disk.
+ * Returns absolute path if found, or null if unconfigured.
+ */
+export const resolveSignaturePath = (): string | null => {
+  const candidatePaths = [
+    path.join(process.cwd(), 'server/src/assets/doctor-signature.png'),
+    path.join(process.cwd(), 'src/assets/doctor-signature.png'),
+    path.join(process.cwd(), '../public/doctor-signature.png'),
+    path.join(process.cwd(), 'public/doctor-signature.png'),
+    path.join(__dirname, '../../assets/doctor-signature.png'),
+    path.join(__dirname, '../../../src/assets/doctor-signature.png'),
+    path.join(__dirname, '../../../public/doctor-signature.png'),
+    path.join(process.cwd(), 'doctor-signature.png')
+  ];
+  for (const p of candidatePaths) {
+    if (fs.existsSync(p)) {
+      return p;
+    }
+  }
+  return null;
+};
+
+/**
  * Authoritative provider for clinic branding.
  * Overrides can be passed per-document (e.g. historical snapshots in reimbursement claims).
  * Does NOT invent missing fields.
@@ -53,7 +77,8 @@ export const getClinicBranding = (overrides?: Partial<ClinicBranding>): ClinicBr
     address: sanitizedAddress,
     phone: overrides?.phone !== undefined ? (overrides.phone?.trim() || undefined) : base.phone,
     email: overrides?.email !== undefined ? (overrides.email?.trim() || undefined) : base.email,
-    logoPath: overrides?.logoPath !== undefined ? overrides.logoPath : resolveLogoPath()
+    logoPath: overrides?.logoPath !== undefined ? overrides.logoPath : resolveLogoPath(),
+    signaturePath: overrides?.signaturePath !== undefined ? overrides.signaturePath : resolveSignaturePath()
   };
 };
 

@@ -19,7 +19,6 @@ import {
   Lock,
   FlaskConical
 } from 'lucide-react';
-import toast from 'react-hot-toast';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
   Dialog,
@@ -482,9 +481,9 @@ export function TreatmentPlanUI({
 
     const labRequestPayload = selectedLabId
       ? {
-          labId: selectedLabId,
-          workType: selectedBaseProcedure || 'Prosthetic'
-        }
+        labId: selectedLabId,
+        workType: selectedBaseProcedure || 'Prosthetic'
+      }
       : undefined;
 
     try {
@@ -504,9 +503,9 @@ export function TreatmentPlanUI({
         setPlan((prev) =>
           prev
             ? {
-                ...prev,
-                items: prev.items.map((i) => (i.id === editingItem.id ? res : i))
-              }
+              ...prev,
+              items: prev.items.map((i) => (i.id === editingItem.id ? res : i))
+            }
             : null
         );
 
@@ -603,21 +602,6 @@ export function TreatmentPlanUI({
     setCustomSittingsInput('');
     setErrorMsg(null);
     setFormResetKey((k) => k + 1);
-  };
-
-  const handleDirectReceiveLab = async (requestId: string) => {
-    try {
-      await api.post(`/api/labs/requests/${requestId}/receive`, {
-        receivedDate: new Date().toISOString()
-      });
-      toast.success('Lab work recorded as received');
-      const updatedPlanRes = await api.get<any>(`/api/patients/${patientId}/treatment-plan`);
-      const updatedPlan = updatedPlanRes?.data || updatedPlanRes;
-      setPlan(updatedPlan);
-    } catch (err) {
-      console.error('Failed to mark lab request as received:', err);
-      toast.error('Failed to mark received');
-    }
   };
 
   const handleMarkCompleted = async (itemId: string) => {
@@ -725,11 +709,10 @@ export function TreatmentPlanUI({
                   </span>
                 </div>
                 <span
-                  className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-1 ${
-                    isReceived
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      : 'bg-amber-100 text-amber-800 border border-amber-200'
-                  }`}
+                  className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-1 ${isReceived
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : 'bg-amber-100 text-amber-800 border border-amber-200'
+                    }`}
                 >
                   {isReceived ? (
                     <>
@@ -758,8 +741,8 @@ export function TreatmentPlanUI({
                   {isReceived && lr.receivedDate
                     ? `Rec'd: ${new Date(lr.receivedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
                     : lr.expectedDeliveryDate
-                    ? `Due: ${new Date(lr.expectedDeliveryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
-                    : ''}
+                      ? `Due: ${new Date(lr.expectedDeliveryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
+                      : ''}
                 </span>
               </div>
 
@@ -767,19 +750,6 @@ export function TreatmentPlanUI({
                 <p className="text-[10px] text-slate-500 italic line-clamp-1" title={lr.instructions}>
                   "{lr.instructions}"
                 </p>
-              )}
-
-              {!isReceived && (
-                <div className="flex justify-end pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => handleDirectReceiveLab(lr.id)}
-                    className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded cursor-pointer transition-colors flex items-center gap-1 shadow-2xs"
-                  >
-                    <CheckCircle2 className="w-2.5 h-2.5" />
-                    Receive Lab Work
-                  </button>
-                </div>
               )}
             </div>
           );
@@ -1255,878 +1225,878 @@ export function TreatmentPlanUI({
                 </div>
               )}
 
-          {/* Dental Lab Selection (Simple dropdown only) */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <FlaskConical className="w-3.5 h-3.5 text-teal-600" />
-                <span>Dental Lab (Optional)</span>
-              </label>
-              {selectedLabId && (
-                <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200 flex items-center gap-1">
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: labs.find((l) => l.id === selectedLabId)?.color || '#0D9488' }}
-                  />
-                  Lab Linked
-                </span>
-              )}
-            </div>
-            <select
-              value={selectedLabId}
-              onChange={(e) => setSelectedLabId(e.target.value)}
-              className="w-full h-8 text-xs bg-white rounded-lg border border-slate-200 px-2 font-medium text-slate-800 focus:border-teal-500 focus:ring-1 focus:ring-teal-500/20"
-            >
-              <option value="">-- No Lab Required --</option>
-              {labs.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name} {l.contactPerson ? `(${l.contactPerson})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Expected Sittings: Numeric 1, 2, 3, or custom number */}
-          <div className="space-y-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-indigo-600" />
-                Expected Sittings
-              </label>
-              <span className="text-[11px] font-semibold text-indigo-700">
-                {plannedSittings === 0 ? '0 sittings' : plannedSittings === 1 ? '1 sitting' : `${plannedSittings} sittings`}
-              </span>
-            </div>
-            <div className="flex items-center gap-1">
-              {[0, 1, 2, 3].map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  onClick={() => {
-                    setPlannedSittings(num);
-                    setCustomSittingsInput('');
-                  }}
-                  className={`flex-1 h-7 rounded-lg text-xs font-bold border transition-all ${plannedSittings === num && customSittingsInput === ''
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
+              {/* Dental Lab Selection (Simple dropdown only) */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <FlaskConical className="w-3.5 h-3.5 text-teal-600" />
+                    <span>Dental Lab (Optional)</span>
+                  </label>
+                  {selectedLabId && (
+                    <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200 flex items-center gap-1">
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: labs.find((l) => l.id === selectedLabId)?.color || '#0D9488' }}
+                      />
+                      Lab Linked
+                    </span>
+                  )}
+                </div>
+                <select
+                  value={selectedLabId}
+                  onChange={(e) => setSelectedLabId(e.target.value)}
+                  className="w-full h-8 text-xs bg-white rounded-lg border border-slate-200 px-2 font-medium text-slate-800 focus:border-teal-500 focus:ring-1 focus:ring-teal-500/20"
                 >
-                  {num}
-                </button>
-              ))}
-              <div className="flex-[1.2] min-w-[52px] relative">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="Custom"
-                  value={customSittingsInput}
-                  onChange={(e) => {
-                    const str = e.target.value.replace(/[^0-9]/g, '');
-                    setCustomSittingsInput(str);
-                    const val = parseInt(str, 10);
-                    if (str === '0' || val === 0) {
-                      setPlannedSittings(0);
-                    } else if (!isNaN(val) && val >= 1) {
-                      setPlannedSittings(Math.min(50, val));
-                    } else if (str === '') {
-                      setPlannedSittings(1);
-                    }
-                  }}
-                  onFocus={() => {
-                    if (plannedSittings > 3 && !customSittingsInput) {
-                      setCustomSittingsInput(String(plannedSittings));
-                    }
-                  }}
-                  className={`w-full h-7 px-1 text-xs font-bold text-center rounded-lg border transition-all outline-none ${customSittingsInput !== '' || (plannedSittings > 3 && customSittingsInput === '')
-                    ? 'bg-indigo-600 text-white border-indigo-600 placeholder:text-indigo-200 ring-2 ring-indigo-500/20'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100 placeholder:text-slate-400'
-                    }`}
+                  <option value="">-- No Lab Required --</option>
+                  {labs.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} {l.contactPerson ? `(${l.contactPerson})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Expected Sittings: Numeric 1, 2, 3, or custom number */}
+              <div className="space-y-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                    Expected Sittings
+                  </label>
+                  <span className="text-[11px] font-semibold text-indigo-700">
+                    {plannedSittings === 0 ? '0 sittings' : plannedSittings === 1 ? '1 sitting' : `${plannedSittings} sittings`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {[0, 1, 2, 3].map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => {
+                        setPlannedSittings(num);
+                        setCustomSittingsInput('');
+                      }}
+                      className={`flex-1 h-7 rounded-lg text-xs font-bold border transition-all ${plannedSittings === num && customSittingsInput === ''
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                    >
+                      {num}
+                    </button>
+                  ))}
+                  <div className="flex-[1.2] min-w-[52px] relative">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Custom"
+                      value={customSittingsInput}
+                      onChange={(e) => {
+                        const str = e.target.value.replace(/[^0-9]/g, '');
+                        setCustomSittingsInput(str);
+                        const val = parseInt(str, 10);
+                        if (str === '0' || val === 0) {
+                          setPlannedSittings(0);
+                        } else if (!isNaN(val) && val >= 1) {
+                          setPlannedSittings(Math.min(50, val));
+                        } else if (str === '') {
+                          setPlannedSittings(1);
+                        }
+                      }}
+                      onFocus={() => {
+                        if (plannedSittings > 3 && !customSittingsInput) {
+                          setCustomSittingsInput(String(plannedSittings));
+                        }
+                      }}
+                      className={`w-full h-7 px-1 text-xs font-bold text-center rounded-lg border transition-all outline-none ${customSittingsInput !== '' || (plannedSittings > 3 && customSittingsInput === '')
+                        ? 'bg-indigo-600 text-white border-indigo-600 placeholder:text-indigo-200 ring-2 ring-indigo-500/20'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100 placeholder:text-slate-400'
+                        }`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Doctor Clinical Notes (Strictly Separate from Tooth Number) */}
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700">
+                  Doctor Notes (Optional)
+                </label>
+                <Textarea
+                  placeholder="Enter clinical notes, diagnosis, or instructions..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="bg-white text-xs min-h-[52px] resize-none"
                 />
               </div>
             </div>
+
+            {errorMsg && (
+              <div className="flex items-center gap-1.5 text-xs text-rose-600 bg-rose-50 p-2 rounded-lg border border-rose-100">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            <Button
+              size="sm"
+              className="w-full h-8 text-xs font-bold"
+              disabled={!selectedProcedure || saving}
+              onClick={handleAddOrUpdate}
+            >
+              {saving ? (
+                <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+              ) : editingItem ? (
+                <CheckCircle2 className="w-4 h-4 mr-1.5" />
+              ) : (
+                <Plus className="w-4 h-4 mr-1.5" />
+              )}
+              {editingItem ? 'Save Changes' : 'Add to Plan'}
+            </Button>
           </div>
 
-          {/* Doctor Clinical Notes (Strictly Separate from Tooth Number) */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700">
-              Doctor Notes (Optional)
-            </label>
-            <Textarea
-              placeholder="Enter clinical notes, diagnosis, or instructions..."
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="bg-white text-xs min-h-[52px] resize-none"
-            />
-          </div>
-        </div>
-
-        {errorMsg && (
-          <div className="flex items-center gap-1.5 text-xs text-rose-600 bg-rose-50 p-2 rounded-lg border border-rose-100">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        <Button
-          size="sm"
-          className="w-full h-8 text-xs font-bold"
-          disabled={!selectedProcedure || saving}
-          onClick={handleAddOrUpdate}
-        >
-          {saving ? (
-            <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-          ) : editingItem ? (
-            <CheckCircle2 className="w-4 h-4 mr-1.5" />
-          ) : (
-            <Plus className="w-4 h-4 mr-1.5" />
-          )}
-          {editingItem ? 'Save Changes' : 'Add to Plan'}
-        </Button>
-      </div>
-
-      {/* =================================================================== */}
-      {/* RIGHT COLUMN (min-[1440px]:col-span-4): Planned & Active Treatments */}
-      {/* =================================================================== */}
-      <div className="w-full min-[1440px]:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs space-y-3 max-h-[min(540px,calc(96vh-170px))] overflow-y-auto">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-          <h4 className="text-sm font-bold text-slate-900">Treatments & Sessions</h4>
-          <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-            {ongoingItems.length + currentVisitItems.length + plannedItems.length} items
-          </span>
-        </div>
-
-        {/* 1. Active Ongoing Multi-Sitting Treatments */}
-        {ongoingItems.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h5 className="text-[11px] font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-amber-600" />
-                Active Ongoing Treatments ({ongoingItems.length})
-              </h5>
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
-                In Progress
+          {/* =================================================================== */}
+          {/* RIGHT COLUMN (min-[1440px]:col-span-4): Planned & Active Treatments */}
+          {/* =================================================================== */}
+          <div className="w-full min-[1440px]:col-span-4 bg-white rounded-2xl border border-slate-200/80 p-3 shadow-xs space-y-3 max-h-[min(540px,calc(96vh-170px))] overflow-y-auto">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h4 className="text-sm font-bold text-slate-900">Treatments & Sessions</h4>
+              <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                {ongoingItems.length + currentVisitItems.length + plannedItems.length} items
               </span>
             </div>
 
-            {ongoingItems.map((item) => {
-              const totalS = item.totalSittings || 1;
-              const completedSessions = (item.sessions || []).filter((s: any) => s.status === 'Completed');
-              const pendingSessions = (item.sessions || []).filter((s: any) => s.status !== 'Completed' && s.status !== 'Cancelled');
-              const nextSession = pendingSessions.sort((a: any, b: any) => a.sittingNumber - b.sittingNumber)[0];
-              const nextSessionNum = nextSession?.sittingNumber || (completedSessions.length + 1);
-              const nextSessionDate = nextSession?.plannedDate || nextSession?.actualDate;
-              const dueInfo = getSessionDueInfo(nextSessionDate);
+            {/* 1. Active Ongoing Multi-Sitting Treatments */}
+            {ongoingItems.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h5 className="text-[11px] font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                    Active Ongoing Treatments ({ongoingItems.length})
+                  </h5>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                    In Progress
+                  </span>
+                </div>
 
-              return (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl border bg-gradient-to-r from-amber-50/70 to-orange-50/50 border-amber-200 text-xs space-y-2 shadow-2xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {parseTeeth(item).length > 0 ? (
-                          <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
-                            {formatTeethLabel(item)}
-                          </span>
-                        ) : (
-                          <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
-                            General
-                          </span>
-                        )}
-                        <span className="font-bold text-slate-900">
-                          {item.catalogItem?.name} {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
+                {ongoingItems.map((item) => {
+                  const totalS = item.totalSittings || 1;
+                  const completedSessions = (item.sessions || []).filter((s: any) => s.status === 'Completed');
+                  const pendingSessions = (item.sessions || []).filter((s: any) => s.status !== 'Completed' && s.status !== 'Cancelled');
+                  const nextSession = pendingSessions.sort((a: any, b: any) => a.sittingNumber - b.sittingNumber)[0];
+                  const nextSessionNum = nextSession?.sittingNumber || (completedSessions.length + 1);
+                  const nextSessionDate = nextSession?.plannedDate || nextSession?.actualDate;
+                  const dueInfo = getSessionDueInfo(nextSessionDate);
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl border bg-gradient-to-r from-amber-50/70 to-orange-50/50 border-amber-200 text-xs space-y-2 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {parseTeeth(item).length > 0 ? (
+                              <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
+                                {formatTeethLabel(item)}
+                              </span>
+                            ) : (
+                              <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
+                                General
+                              </span>
+                            )}
+                            <span className="font-bold text-slate-900">
+                              {item.catalogItem?.name} {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {item.catalogItem?.category}
+                          </div>
+                        </div>
+
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                          Sitting {completedSessions.length}/{totalS}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {item.catalogItem?.category}
+
+                      {renderLabBadge(item)}
+
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-200/70 flex-wrap">
+                        <span className={`text-[11px] font-semibold flex items-center gap-1 ${dueInfo.isOverdue
+                          ? 'text-rose-700 font-bold'
+                          : dueInfo.isToday
+                            ? 'text-amber-900 font-bold'
+                            : dueInfo.isTomorrow
+                              ? 'text-indigo-950 font-bold'
+                              : 'text-slate-700'
+                          }`}>
+                          👉 Next: Sitting {nextSessionNum} ({dueInfo.cardText})
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-6 px-2.5 text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-2xs cursor-pointer"
+                          onClick={() => {
+                            setWorkspaceView('sessions');
+                          }}
+                        >
+                          Record Sitting {nextSessionNum} &rarr;
+                        </Button>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
+            )}
 
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                      Sitting {completedSessions.length}/{totalS}
-                    </span>
-                  </div>
+            {/* Current Visit Procedures */}
+            {currentVisitId ? (
+              <div className="space-y-2.5">
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Completed This Visit ({currentVisitItems.length})
+                </h5>
 
-                  {renderLabBadge(item)}
-
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-200/70 flex-wrap">
-                    <span className={`text-[11px] font-semibold flex items-center gap-1 ${dueInfo.isOverdue
-                      ? 'text-rose-700 font-bold'
-                      : dueInfo.isToday
-                        ? 'text-amber-900 font-bold'
-                        : dueInfo.isTomorrow
-                          ? 'text-indigo-950 font-bold'
-                          : 'text-slate-700'
-                      }`}>
-                      👉 Next: Sitting {nextSessionNum} ({dueInfo.cardText})
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-6 px-2.5 text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-2xs cursor-pointer"
-                      onClick={() => {
-                        setWorkspaceView('sessions');
-                      }}
+                {currentVisitItems.length === 0 ? (
+                  ongoingItems.length === 0 ? (
+                    <div className="text-center py-4 text-xs text-slate-400 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
+                      No procedures recorded for this visit yet.
+                    </div>
+                  ) : (
+                    <div className="text-center py-2 text-[11px] text-slate-400 bg-slate-50/40 rounded-lg border border-dashed border-slate-200">
+                      No additional procedures recorded. Active sitting shown above.
+                    </div>
+                  )
+                ) : (
+                  currentVisitItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl border bg-emerald-50/40 border-emerald-100 text-xs space-y-1.5 transition-all"
                     >
-                      Record Sitting {nextSessionNum} &rarr;
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {parseTeeth(item).length > 0 ? (
+                              <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
+                                {formatTeethLabel(item)}
+                              </span>
+                            ) : (
+                              <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
+                                General
+                              </span>
+                            )}
+                            <span className="font-bold text-slate-900">
+                              {item.catalogItem?.name}{' '}
+                              {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {item.catalogItem?.category}
+                          </div>
+                          {((item.totalSittings ?? 1) > 0) && (
+                            <div className="flex items-center gap-2 mt-1 flex-wrap">
+                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                {item.sessions?.filter(s => s.status === 'Completed').length || 0} / {item.totalSittings ?? 1} Sittings
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setWorkspaceView('sessions')}
+                                className="text-[10px] text-indigo-600 hover:text-indigo-800 font-semibold underline"
+                              >
+                                Manage Sittings &rarr;
+                              </button>
+                            </div>
+                          )}
+                        </div>
 
-        {/* Current Visit Procedures */}
-        {currentVisitId ? (
-          <div className="space-y-2.5">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Completed This Visit ({currentVisitItems.length})
-            </h5>
-
-            {currentVisitItems.length === 0 ? (
-              ongoingItems.length === 0 ? (
-                <div className="text-center py-4 text-xs text-slate-400 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
-                  No procedures recorded for this visit yet.
-                </div>
-              ) : (
-                <div className="text-center py-2 text-[11px] text-slate-400 bg-slate-50/40 rounded-lg border border-dashed border-slate-200">
-                  No additional procedures recorded. Active sitting shown above.
-                </div>
-              )
-            ) : (
-              currentVisitItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl border bg-emerald-50/40 border-emerald-100 text-xs space-y-1.5 transition-all"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {parseTeeth(item).length > 0 ? (
-                          <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
-                            {formatTeethLabel(item)}
-                          </span>
-                        ) : (
-                          <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
-                            General
-                          </span>
-                        )}
-                        <span className="font-bold text-slate-900">
-                          {item.catalogItem?.name}{' '}
-                          {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {item.catalogItem?.category}
-                      </div>
-                      {((item.totalSittings ?? 1) > 0) && (
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            {item.sessions?.filter(s => s.status === 'Completed').length || 0} / {item.totalSittings ?? 1} Sittings
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setWorkspaceView('sessions')}
-                            className="text-[10px] text-indigo-600 hover:text-indigo-800 font-semibold underline"
+                        <div className="flex items-center gap-0.5">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 text-slate-400 hover:text-sky-600 hover:bg-sky-50 cursor-pointer"
+                            onClick={() => handleStartEdit(item)}
+                            title="Edit procedure"
                           >
-                            Manage Sittings &rarr;
-                          </button>
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            onClick={() => handleDelete(item.id)}
+                            title="Remove procedure"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      {item.notes && (
+                        <div className="pt-1 text-[11px] text-slate-600 bg-white/70 p-1.5 rounded border border-emerald-100/70">
+                          {renderProcedureNotes(item.notes)}
                         </div>
                       )}
-                    </div>
 
-                    <div className="flex items-center gap-0.5">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 text-slate-400 hover:text-sky-600 hover:bg-sky-50 cursor-pointer"
-                        onClick={() => handleStartEdit(item)}
-                        title="Edit procedure"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                        onClick={() => handleDelete(item.id)}
-                        title="Remove procedure"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {renderLabBadge(item)}
                     </div>
-                  </div>
-
-                  {item.notes && (
-                    <div className="pt-1 text-[11px] text-slate-600 bg-white/70 p-1.5 rounded border border-emerald-100/70">
-                      {renderProcedureNotes(item.notes)}
-                    </div>
-                  )}
-
-                  {renderLabBadge(item)}
-                </div>
-              ))
-            )}
-          </div>
-        ) : (
-          /* Longitudinal / Patient Profile List */
-          <div className="space-y-2.5">
-            {currentVisitItems.length === 0 ? (
-              <div className="text-center py-4 text-xs text-slate-400 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
-                No treatment plan items found for this patient.
+                  ))
+                )}
               </div>
             ) : (
-              currentVisitItems.map((item) => (
-                <div
-                  key={item.id}
-                  className={`p-3 rounded-xl border text-xs space-y-1.5 transition-all ${item.status === 'Completed'
-                    ? 'bg-emerald-50/40 border-emerald-100'
-                    : 'bg-amber-50/30 border-amber-200/60'
-                    }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {parseTeeth(item).length > 0 ? (
-                          <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
-                            {formatTeethLabel(item)}
-                          </span>
-                        ) : (
-                          <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
-                            General
-                          </span>
-                        )}
-                        <span className="font-bold text-slate-900">
-                          {item.catalogItem?.name}{' '}
-                          {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
-                        </span>
-                        <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full ${item.status === 'Completed'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-amber-100 text-amber-700'
-                            }`}
-                        >
-                          {item.status}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {item.catalogItem?.category}
-                      </div>
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      onClick={() => handleDelete(item.id)}
-                      title="Remove procedure"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+              /* Longitudinal / Patient Profile List */
+              <div className="space-y-2.5">
+                {currentVisitItems.length === 0 ? (
+                  <div className="text-center py-4 text-xs text-slate-400 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
+                    No treatment plan items found for this patient.
                   </div>
-
-                  {item.notes && (
-                    <div className="pt-1 text-[11px] text-slate-600 bg-white/70 p-1.5 rounded border border-slate-100">
-                      {renderProcedureNotes(item.notes)}
-                    </div>
-                  )}
-
-                  {renderLabBadge(item)}
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* Planned Roadmap Items (Pending Future / Complete Today) */}
-        {plannedItems.length > 0 && (
-          <div className="space-y-2.5 pt-2 border-t border-slate-100">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-              Planned Future Procedures ({plannedItems.length})
-            </h5>
-
-            {plannedItems.map((item) => (
-              <div
-                key={item.id}
-                className="p-3 rounded-xl border bg-amber-50/30 border-amber-200/60 text-xs space-y-2 shadow-2xs"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {parseTeeth(item).length > 0 ? (
-                        <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
-                          {formatTeethLabel(item)}
-                        </span>
-                      ) : (
-                        <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
-                          General
-                        </span>
-                      )}
-                      <span className="font-bold text-slate-900">
-                        {item.catalogItem?.name}{' '}
-                        {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      {item.catalogItem?.category}
-                    </div>
-                    {((item.totalSittings ?? 1) > 0) && (
-                      <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          {item.sessions?.filter(s => s.status === 'Completed').length || 0} / {item.totalSittings ?? 1} Sittings
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setWorkspaceView('sessions')}
-                          className="text-[10px] text-indigo-600 hover:text-indigo-800 font-semibold underline"
-                        >
-                          Manage Sittings &rarr;
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 text-slate-400 hover:text-sky-600 hover:bg-sky-50"
-                      onClick={() => handleStartEdit(item)}
-                      title="Edit procedure"
-                    >
-                      <Edit2 className="h-3 w-3" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                      onClick={() => handleDelete(item.id)}
-                      title="Delete procedure"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
-                  </div>
-                </div>
-
-                {item.notes && (
-                  <div className="text-[11px] text-slate-600 bg-white/70 p-1.5 rounded border border-amber-100">
-                    {renderProcedureNotes(item.notes)}
-                  </div>
-                )}
-
-                {renderLabBadge(item)}
-
-                {((item.totalSittings ?? 1) > 1) ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="w-full h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50 font-bold"
-                    onClick={() => setWorkspaceView('sessions')}
-                  >
-                    <Clock className="w-3 h-3 mr-1 text-amber-600" /> Start / Manage Sittings &rarr;
-                  </Button>
                 ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="w-full h-7 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-semibold"
-                    disabled={saving}
-                    onClick={() => handleMarkCompleted(item.id)}
-                  >
-                    <Check className="w-3 h-3 mr-1" /> Complete Today
-                  </Button>
+                  currentVisitItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-3 rounded-xl border text-xs space-y-1.5 transition-all ${item.status === 'Completed'
+                        ? 'bg-emerald-50/40 border-emerald-100'
+                        : 'bg-amber-50/30 border-amber-200/60'
+                        }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {parseTeeth(item).length > 0 ? (
+                              <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
+                                {formatTeethLabel(item)}
+                              </span>
+                            ) : (
+                              <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
+                                General
+                              </span>
+                            )}
+                            <span className="font-bold text-slate-900">
+                              {item.catalogItem?.name}{' '}
+                              {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full ${item.status === 'Completed'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-amber-100 text-amber-700'
+                                }`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {item.catalogItem?.category}
+                          </div>
+                        </div>
+
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          onClick={() => handleDelete(item.id)}
+                          title="Remove procedure"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+
+                      {item.notes && (
+                        <div className="pt-1 text-[11px] text-slate-600 bg-white/70 p-1.5 rounded border border-slate-100">
+                          {renderProcedureNotes(item.notes)}
+                        </div>
+                      )}
+
+                      {renderLabBadge(item)}
+                    </div>
+                  ))
                 )}
               </div>
-            ))}
-          </div>
-        )}
+            )}
 
-        {/* Past Completed History (Hidden as of now) */}
-        {false as boolean && pastCompletedItems.length > 0 && (
-          <div className="pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setShowPastHistory(!showPastHistory)}
-              className="flex items-center justify-between w-full text-xs text-slate-500 hover:text-slate-800 py-1.5 font-medium transition-colors"
-            >
-              <span className="flex items-center gap-1.5">
-                <History className="w-3.5 h-3.5 text-slate-400" />
-                Past Visits History ({pastCompletedItems.length})
-              </span>
-              {showPastHistory ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-            </button>
+            {/* Planned Roadmap Items (Pending Future / Complete Today) */}
+            {plannedItems.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                  Planned Future Procedures ({plannedItems.length})
+                </h5>
 
-            {showPastHistory && (
-              <div className="mt-2 space-y-2 pl-2 border-l-2 border-slate-200">
-                {pastCompletedItems.map((item) => (
+                {plannedItems.map((item) => (
                   <div
                     key={item.id}
-                    className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs flex justify-between items-center text-slate-600"
+                    className="p-3 rounded-xl border bg-amber-50/30 border-amber-200/60 text-xs space-y-2 shadow-2xs"
                   >
-                    <div>
-                      <div className="font-semibold text-slate-800 flex items-center gap-1">
-                        {parseTeeth(item).length > 0 && (
-                          <span className="text-[10px] bg-sky-100 text-sky-800 px-1 py-0.2 rounded font-bold">
-                            {formatTeethLabel(item)}
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {parseTeeth(item).length > 0 ? (
+                            <span className="font-bold text-sky-800 bg-sky-100 px-1.5 py-0.5 rounded text-[11px]">
+                              {formatTeethLabel(item)}
+                            </span>
+                          ) : (
+                            <span className="font-medium text-slate-600 bg-slate-200/70 px-1.5 py-0.5 rounded text-[10px]">
+                              General
+                            </span>
+                          )}
+                          <span className="font-bold text-slate-900">
+                            {item.catalogItem?.name}{' '}
+                            {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
                           </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {item.catalogItem?.category}
+                        </div>
+                        {((item.totalSittings ?? 1) > 0) && (
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              {item.sessions?.filter(s => s.status === 'Completed').length || 0} / {item.totalSittings ?? 1} Sittings
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setWorkspaceView('sessions')}
+                              className="text-[10px] text-indigo-600 hover:text-indigo-800 font-semibold underline"
+                            >
+                              Manage Sittings &rarr;
+                            </button>
+                          </div>
                         )}
-                        {item.catalogItem?.name}
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {item.catalogItem?.category} {item.notes ? `• ${item.notes}` : ''}
+
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 text-slate-400 hover:text-sky-600 hover:bg-sky-50"
+                          onClick={() => handleStartEdit(item)}
+                          title="Edit procedure"
+                        >
+                          <Edit2 className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                          onClick={() => handleDelete(item.id)}
+                          title="Delete procedure"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
                       </div>
                     </div>
-                    <span className="text-[9px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-medium">
-                      Past Visit
-                    </span>
+
+                    {item.notes && (
+                      <div className="text-[11px] text-slate-600 bg-white/70 p-1.5 rounded border border-amber-100">
+                        {renderProcedureNotes(item.notes)}
+                      </div>
+                    )}
+
+                    {renderLabBadge(item)}
+
+                    {((item.totalSittings ?? 1) > 1) ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50 font-bold"
+                        onClick={() => setWorkspaceView('sessions')}
+                      >
+                        <Clock className="w-3 h-3 mr-1 text-amber-600" /> Start / Manage Sittings &rarr;
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full h-7 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-semibold"
+                        disabled={saving}
+                        onClick={() => handleMarkCompleted(item.id)}
+                      >
+                        <Check className="w-3 h-3 mr-1" /> Complete Today
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
             )}
-          </div>
-        )}
-      </div>
-    </div>
-    </div >
 
-    {/* =================================================================== */ }
-  {/* BOTTOM BAR: Total Treatment Fee & Done Action                       */ }
-  {/* =================================================================== */ }
-  {
-    (currentVisitId || treatmentFee !== undefined) && (
-      <div className="py-2 px-3 bg-slate-50 rounded-xl border border-slate-200/80 flex flex-col gap-2">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="space-y-0.5">
-            <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
-              <span>Total Treatment Fee (₹)</span>
-              {isFeeLocked && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
-                  <Lock className="w-2.5 h-2.5 text-amber-700" /> Fee Locked (Patient at Reception)
-                </span>
-              )}
-            </label>
-            <p className="text-[10px] text-slate-500">
-              {isFeeLocked
-                ? 'Total fee is locked because this patient is already at Reception. Only procedures can be updated.'
-                : 'Applicable procedure or treatment charge for this clinical consultation'}
-            </p>
-          </div>
+            {/* Past Completed History (Hidden as of now) */}
+            {false as boolean && pastCompletedItems.length > 0 && (
+              <div className="pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowPastHistory(!showPastHistory)}
+                  className="flex items-center justify-between w-full text-xs text-slate-500 hover:text-slate-800 py-1.5 font-medium transition-colors"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-slate-400" />
+                    Past Visits History ({pastCompletedItems.length})
+                  </span>
+                  {showPastHistory ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-36">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-medium text-xs">
-                ₹
-              </span>
-              <Input
-                type="number"
-                min="0"
-                step="50"
-                disabled={isFeeLocked}
-                readOnly={isFeeLocked}
-                className={`pl-6 h-8 text-xs font-semibold ${isFeeLocked
-                  ? 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200 select-none'
-                  : 'bg-white text-slate-900'
-                  }`}
-                value={localTreatmentFee}
-                onBlur={() => {
-                  if (isFeeLocked) return;
-                  let num = Number(localTreatmentFee);
-                  if (localTreatmentFee === '' || isNaN(num) || num < 0) {
-                    num = 0;
-                  }
-                  setLocalTreatmentFee(String(num));
-                }}
-                onChange={(e) => {
-                  if (isFeeLocked) return;
-                  const val = e.target.value;
-                  setLocalTreatmentFee(val);
-                }}
-              />
+                {showPastHistory && (
+                  <div className="mt-2 space-y-2 pl-2 border-l-2 border-slate-200">
+                    {pastCompletedItems.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs flex justify-between items-center text-slate-600"
+                      >
+                        <div>
+                          <div className="font-semibold text-slate-800 flex items-center gap-1">
+                            {parseTeeth(item).length > 0 && (
+                              <span className="text-[10px] bg-sky-100 text-sky-800 px-1 py-0.2 rounded font-bold">
+                                {formatTeethLabel(item)}
+                              </span>
+                            )}
+                            {item.catalogItem?.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {item.catalogItem?.category} {item.notes ? `• ${item.notes}` : ''}
+                          </div>
+                        </div>
+                        <span className="text-[9px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-medium">
+                          Past Visit
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div >
+
+      {/* =================================================================== */}
+      {/* BOTTOM BAR: Total Treatment Fee & Done Action                       */}
+      {/* =================================================================== */}
+      {
+        (currentVisitId || treatmentFee !== undefined) && (
+          <div className="py-2 px-3 bg-slate-50 rounded-xl border border-slate-200/80 flex flex-col gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
+                  <span>Total Treatment Fee (₹)</span>
+                  {isFeeLocked && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                      <Lock className="w-2.5 h-2.5 text-amber-700" /> Fee Locked (Patient at Reception)
+                    </span>
+                  )}
+                </label>
+                <p className="text-[10px] text-slate-500">
+                  {isFeeLocked
+                    ? 'Total fee is locked because this patient is already at Reception. Only procedures can be updated.'
+                    : 'Applicable procedure or treatment charge for this clinical consultation'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-36">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-medium text-xs">
+                    ₹
+                  </span>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="50"
+                    disabled={isFeeLocked}
+                    readOnly={isFeeLocked}
+                    className={`pl-6 h-8 text-xs font-semibold ${isFeeLocked
+                      ? 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200 select-none'
+                      : 'bg-white text-slate-900'
+                      }`}
+                    value={localTreatmentFee}
+                    onBlur={() => {
+                      if (isFeeLocked) return;
+                      let num = Number(localTreatmentFee);
+                      if (localTreatmentFee === '' || isNaN(num) || num < 0) {
+                        num = 0;
+                      }
+                      setLocalTreatmentFee(String(num));
+                    }}
+                    onChange={(e) => {
+                      if (isFeeLocked) return;
+                      const val = e.target.value;
+                      setLocalTreatmentFee(val);
+                    }}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-8 px-4 text-xs font-semibold bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                  onClick={async () => {
+                    await rollback();
+                    if (onCancel) onCancel();
+                  }}
+                >
+                  Cancel
+                </Button>
+                {onDone && (
+                  <Button
+                    className="h-8 px-5 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
+                    onClick={async () => {
+                      const feeNum = Number(localTreatmentFee) || 0;
+                      const totalProcedures = currentVisitItems.length + plannedItems.length + ongoingItems.length;
+
+                      if (totalProcedures === 0) {
+                        if (!noProcedureReason.trim()) {
+                          setIsNoProcedureModalOpen(true);
+                          return;
+                        }
+                      } else if (!isFeeLocked && feeNum === 0 && !treatmentZeroReason.trim() && currentVisitItems.length > 0) {
+                        setIsZeroFeeModalOpen(true);
+                        return;
+                      }
+
+                      isConfirmed.current = true;
+                      try {
+                        await api.post(`/api/patients/${patientId}/treatment-plan/commit-snapshot`);
+                      } catch (e) {
+                        console.error('Failed to commit snapshot:', e);
+                      }
+                      sessionCreatedItemIds.current = [];
+                      imagingCommitRef.current();
+                      const finalReason = totalProcedures === 0 ? noProcedureReason.trim() : treatmentZeroReason;
+                      if (!isFeeLocked && onSaveTreatmentFee) {
+                        await onSaveTreatmentFee(feeNum, finalReason);
+                      }
+                      if (onDone) onDone(totalProcedures === 0 ? noProcedureReason.trim() : undefined, feeNum);
+                    }}
+                  >
+                    Done
+                  </Button>
+                )}
+              </div>
             </div>
+
+            {(currentVisitItems.length + plannedItems.length + ongoingItems.length) === 0 ? (
+              <div className="text-[10px] w-full text-left pt-0.5 border-t border-slate-200/60">
+                {noProcedureReason ? (
+                  <span className="inline-flex items-center gap-1 text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200 font-medium">
+                    No Procedure Reason: {noProcedureReason}
+                    <button
+                      type="button"
+                      onClick={() => setIsNoProcedureModalOpen(true)}
+                      className="underline text-teal-900 ml-1 hover:text-teal-950 font-bold"
+                    >
+                      Edit
+                    </button>
+                  </span>
+                ) : (
+                  <span className="text-rose-600 font-semibold flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Adding a procedure is mandatory. Clicking Done without a procedure requires a clinical reason.
+                  </span>
+                )}
+              </div>
+            ) : !isFeeLocked && Number(localTreatmentFee) === 0 && currentVisitItems.length > 0 && (
+              <div className="text-[10px] w-full text-left pt-0.5 border-t border-slate-200/60">
+                {treatmentZeroReason ? (
+                  <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
+                    Waiver: {treatmentZeroReason}
+                    <button
+                      type="button"
+                      onClick={() => setIsZeroFeeModalOpen(true)}
+                      className="underline text-amber-800 ml-1 hover:text-amber-900"
+                    >
+                      Edit
+                    </button>
+                  </span>
+                ) : (
+                  <span className="text-amber-600 font-medium">
+                    ₹0 treatment fee requires a waiver reason upon clicking Done.
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )
+      }
+
+      {/* Modal for ₹0 Treatment Fee Reason (opens only when Done is clicked with ₹0) */}
+      <Dialog open={isZeroFeeModalOpen} onOpenChange={setIsZeroFeeModalOpen}>
+        <DialogContent className="max-w-md w-full p-5 gap-3.5 bg-white rounded-2xl shadow-xl">
+          <DialogHeader className="space-y-1">
+            <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 text-amber-700">
+                <AlertCircle className="w-4 h-4" />
+              </span>
+              Reason for ₹0 Treatment Fee
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Please specify why no treatment fee is charged for this visit. Required for clinical audit and fee waiver records.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3.5 py-1">
+            {/* Quick Tags */}
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                Select Reason Tag
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {ZERO_FEE_REASONS.map((tag) => (
+                  <button
+                    type="button"
+                    key={tag}
+                    onClick={() => {
+                      setTreatmentZeroReason(tag);
+                      setTreatmentZeroError('');
+                    }}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${treatmentZeroReason === tag
+                      ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300'
+                      }`}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Detailed Reason Text Box */}
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Reason Details / Notes <span className="text-rose-500">*</span>
+              </label>
+              <Textarea
+                placeholder="Enter reason for ₹0 treatment fee (e.g. Free checkup, warranty adjustment, package follow-up)..."
+                value={treatmentZeroReason}
+                onChange={(e) => {
+                  setTreatmentZeroReason(e.target.value);
+                  if (e.target.value.trim()) setTreatmentZeroError('');
+                }}
+                rows={3}
+                className={`text-xs bg-white resize-none ${treatmentZeroError ? 'border-rose-500 focus-visible:ring-rose-400' : 'border-slate-200'
+                  }`}
+              />
+              {treatmentZeroError && (
+                <p className="text-[11px] text-rose-600 font-medium mt-1">{treatmentZeroError}</p>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t border-slate-100">
             <Button
-              type="button"
               variant="outline"
-              className="h-8 px-4 text-xs font-semibold bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
-              onClick={async () => {
-                await rollback();
-                if (onCancel) onCancel();
+              size="sm"
+              className="text-xs"
+              onClick={() => {
+                setTreatmentZeroError('');
+                setIsZeroFeeModalOpen(false);
               }}
             >
               Cancel
             </Button>
-            {onDone && (
-              <Button
-                className="h-8 px-5 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
-                onClick={async () => {
-                  const feeNum = Number(localTreatmentFee) || 0;
-                  const totalProcedures = currentVisitItems.length + plannedItems.length + ongoingItems.length;
+            <Button
+              size="sm"
+              className="text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
+              onClick={async () => {
+                if (!treatmentZeroReason.trim()) {
+                  setTreatmentZeroError('Please select or provide a reason for ₹0 treatment fee.');
+                  return;
+                }
+                // Close ONLY this waiver reason modal
+                setIsZeroFeeModalOpen(false);
+              }}
+            >
+              Confirm Reason
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-                  if (totalProcedures === 0) {
-                    if (!noProcedureReason.trim()) {
-                      setIsNoProcedureModalOpen(true);
-                      return;
-                    }
-                  } else if (!isFeeLocked && feeNum === 0 && !treatmentZeroReason.trim() && currentVisitItems.length > 0) {
-                    setIsZeroFeeModalOpen(true);
-                    return;
-                  }
+      {/* Modal for No Procedure Reason (opens when Done is clicked with 0 procedures) */}
+      <Dialog open={isNoProcedureModalOpen} onOpenChange={setIsNoProcedureModalOpen}>
+        <DialogContent className="max-w-md w-full p-5 gap-3.5 bg-white rounded-2xl shadow-xl">
+          <DialogHeader className="space-y-1">
+            <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-rose-100 text-rose-700">
+                <AlertCircle className="w-4 h-4" />
+              </span>
+              Clinical Reason Required
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Adding a procedure is mandatory for treatment planning. If no procedure was performed or planned during this visit, please specify the clinical reason to proceed.
+            </DialogDescription>
+          </DialogHeader>
 
-                  isConfirmed.current = true;
-                  try {
-                    await api.post(`/api/patients/${patientId}/treatment-plan/commit-snapshot`);
-                  } catch (e) {
-                    console.error('Failed to commit snapshot:', e);
-                  }
-                  sessionCreatedItemIds.current = [];
-                  imagingCommitRef.current();
-                  const finalReason = totalProcedures === 0 ? noProcedureReason.trim() : treatmentZeroReason;
-                  if (!isFeeLocked && onSaveTreatmentFee) {
-                    await onSaveTreatmentFee(feeNum, finalReason);
-                  }
-                  if (onDone) onDone(totalProcedures === 0 ? noProcedureReason.trim() : undefined, feeNum);
+          <div className="space-y-3.5 py-1">
+            {/* Quick Tags */}
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                Select Reason Tag
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {NO_PROCEDURE_REASONS.map((tag) => (
+                  <button
+                    type="button"
+                    key={tag}
+                    onClick={() => {
+                      setNoProcedureReason(tag);
+                      setNoProcedureError('');
+                    }}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${noProcedureReason === tag
+                      ? 'bg-teal-600 text-white border-teal-600 font-semibold shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-teal-50 hover:border-teal-300'
+                      }`}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Detailed Reason Text Box */}
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Clinical Reason Details / Notes <span className="text-rose-500">*</span>
+              </label>
+              <Textarea
+                placeholder="Enter clinical reason why no procedure was added (e.g. Patient came for diagnostic consultation only, deferred procedure due to fever)..."
+                value={noProcedureReason}
+                onChange={(e) => {
+                  setNoProcedureReason(e.target.value);
+                  if (e.target.value.trim()) setNoProcedureError('');
                 }}
-              >
-                Done
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {(currentVisitItems.length + plannedItems.length + ongoingItems.length) === 0 ? (
-          <div className="text-[10px] w-full text-left pt-0.5 border-t border-slate-200/60">
-            {noProcedureReason ? (
-              <span className="inline-flex items-center gap-1 text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200 font-medium">
-                No Procedure Reason: {noProcedureReason}
-                <button
-                  type="button"
-                  onClick={() => setIsNoProcedureModalOpen(true)}
-                  className="underline text-teal-900 ml-1 hover:text-teal-950 font-bold"
-                >
-                  Edit
-                </button>
-              </span>
-            ) : (
-              <span className="text-rose-600 font-semibold flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                Adding a procedure is mandatory. Clicking Done without a procedure requires a clinical reason.
-              </span>
-            )}
-          </div>
-        ) : !isFeeLocked && Number(localTreatmentFee) === 0 && currentVisitItems.length > 0 && (
-          <div className="text-[10px] w-full text-left pt-0.5 border-t border-slate-200/60">
-            {treatmentZeroReason ? (
-              <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
-                Waiver: {treatmentZeroReason}
-                <button
-                  type="button"
-                  onClick={() => setIsZeroFeeModalOpen(true)}
-                  className="underline text-amber-800 ml-1 hover:text-amber-900"
-                >
-                  Edit
-                </button>
-              </span>
-            ) : (
-              <span className="text-amber-600 font-medium">
-                ₹0 treatment fee requires a waiver reason upon clicking Done.
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  {/* Modal for ₹0 Treatment Fee Reason (opens only when Done is clicked with ₹0) */ }
-  <Dialog open={isZeroFeeModalOpen} onOpenChange={setIsZeroFeeModalOpen}>
-    <DialogContent className="max-w-md w-full p-5 gap-3.5 bg-white rounded-2xl shadow-xl">
-      <DialogHeader className="space-y-1">
-        <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
-          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-100 text-amber-700">
-            <AlertCircle className="w-4 h-4" />
-          </span>
-          Reason for ₹0 Treatment Fee
-        </DialogTitle>
-        <DialogDescription className="text-xs text-slate-500">
-          Please specify why no treatment fee is charged for this visit. Required for clinical audit and fee waiver records.
-        </DialogDescription>
-      </DialogHeader>
-
-      <div className="space-y-3.5 py-1">
-        {/* Quick Tags */}
-        <div>
-          <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-            Select Reason Tag
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {ZERO_FEE_REASONS.map((tag) => (
-              <button
-                type="button"
-                key={tag}
-                onClick={() => {
-                  setTreatmentZeroReason(tag);
-                  setTreatmentZeroError('');
-                }}
-                className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${treatmentZeroReason === tag
-                  ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300'
+                rows={3}
+                className={`text-xs bg-white resize-none ${noProcedureError ? 'border-rose-500 focus-visible:ring-rose-400' : 'border-slate-200'
                   }`}
-              >
-                {tag}
-              </button>
-            ))}
+              />
+              {noProcedureError && (
+                <p className="text-[11px] text-rose-600 font-medium mt-1">{noProcedureError}</p>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Detailed Reason Text Box */}
-        <div>
-          <label className="text-xs font-semibold text-slate-700 block mb-1">
-            Reason Details / Notes <span className="text-rose-500">*</span>
-          </label>
-          <Textarea
-            placeholder="Enter reason for ₹0 treatment fee (e.g. Free checkup, warranty adjustment, package follow-up)..."
-            value={treatmentZeroReason}
-            onChange={(e) => {
-              setTreatmentZeroReason(e.target.value);
-              if (e.target.value.trim()) setTreatmentZeroError('');
-            }}
-            rows={3}
-            className={`text-xs bg-white resize-none ${treatmentZeroError ? 'border-rose-500 focus-visible:ring-rose-400' : 'border-slate-200'
-              }`}
-          />
-          {treatmentZeroError && (
-            <p className="text-[11px] text-rose-600 font-medium mt-1">{treatmentZeroError}</p>
-          )}
-        </div>
-      </div>
-
-      <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t border-slate-100">
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-xs"
-          onClick={() => {
-            setTreatmentZeroError('');
-            setIsZeroFeeModalOpen(false);
-          }}
-        >
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          className="text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
-          onClick={async () => {
-            if (!treatmentZeroReason.trim()) {
-              setTreatmentZeroError('Please select or provide a reason for ₹0 treatment fee.');
-              return;
-            }
-            // Close ONLY this waiver reason modal
-            setIsZeroFeeModalOpen(false);
-          }}
-        >
-          Confirm Reason
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
-
-  {/* Modal for No Procedure Reason (opens when Done is clicked with 0 procedures) */ }
-  <Dialog open={isNoProcedureModalOpen} onOpenChange={setIsNoProcedureModalOpen}>
-    <DialogContent className="max-w-md w-full p-5 gap-3.5 bg-white rounded-2xl shadow-xl">
-      <DialogHeader className="space-y-1">
-        <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
-          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-rose-100 text-rose-700">
-            <AlertCircle className="w-4 h-4" />
-          </span>
-          Clinical Reason Required
-        </DialogTitle>
-        <DialogDescription className="text-xs text-slate-500">
-          Adding a procedure is mandatory for treatment planning. If no procedure was performed or planned during this visit, please specify the clinical reason to proceed.
-        </DialogDescription>
-      </DialogHeader>
-
-      <div className="space-y-3.5 py-1">
-        {/* Quick Tags */}
-        <div>
-          <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-            Select Reason Tag
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {NO_PROCEDURE_REASONS.map((tag) => (
-              <button
-                type="button"
-                key={tag}
-                onClick={() => {
-                  setNoProcedureReason(tag);
-                  setNoProcedureError('');
-                }}
-                className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${noProcedureReason === tag
-                  ? 'bg-teal-600 text-white border-teal-600 font-semibold shadow-xs'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-teal-50 hover:border-teal-300'
-                  }`}
-              >
-                {tag}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Detailed Reason Text Box */}
-        <div>
-          <label className="text-xs font-semibold text-slate-700 block mb-1">
-            Clinical Reason Details / Notes <span className="text-rose-500">*</span>
-          </label>
-          <Textarea
-            placeholder="Enter clinical reason why no procedure was added (e.g. Patient came for diagnostic consultation only, deferred procedure due to fever)..."
-            value={noProcedureReason}
-            onChange={(e) => {
-              setNoProcedureReason(e.target.value);
-              if (e.target.value.trim()) setNoProcedureError('');
-            }}
-            rows={3}
-            className={`text-xs bg-white resize-none ${noProcedureError ? 'border-rose-500 focus-visible:ring-rose-400' : 'border-slate-200'
-              }`}
-          />
-          {noProcedureError && (
-            <p className="text-[11px] text-rose-600 font-medium mt-1">{noProcedureError}</p>
-          )}
-        </div>
-      </div>
-
-      <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t border-slate-100">
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-xs"
-          onClick={() => {
-            setNoProcedureError('');
-            setIsNoProcedureModalOpen(false);
-          }}
-        >
-          Cancel (Add Procedure)
-        </Button>
-        <Button
-          size="sm"
-          className="text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
-          onClick={() => {
-            if (!noProcedureReason.trim()) {
-              setNoProcedureError('Please select or provide a reason why no procedure was added.');
-              return;
-            }
-            setNoProcedureError('');
-            setIsNoProcedureModalOpen(false);
-          }}
-        >
-          Confirm Reason
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+          <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t border-slate-100">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs"
+              onClick={() => {
+                setNoProcedureError('');
+                setIsNoProcedureModalOpen(false);
+              }}
+            >
+              Cancel (Add Procedure)
+            </Button>
+            <Button
+              size="sm"
+              className="text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
+              onClick={() => {
+                if (!noProcedureReason.trim()) {
+                  setNoProcedureError('Please select or provide a reason why no procedure was added.');
+                  return;
+                }
+                setNoProcedureError('');
+                setIsNoProcedureModalOpen(false);
+              }}
+            >
+              Confirm Reason
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div >
   );
 }

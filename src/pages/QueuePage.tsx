@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, PlayCircle, Users, Tag, Clock, ChevronDown, Edit2, Lock } from 'lucide-react'
+import { Search, PlayCircle, Users, Tag, Edit2, Lock } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import { DataTableToolbar } from '../components/data-table/data-table-toolbar'
 import { DataTableEmpty } from '../components/data-table/data-table'
@@ -17,7 +17,6 @@ import { api } from '../lib/api'
 import { DiscountModal } from '../components/queue/DiscountModal'
 import { TreatmentPlanUI } from '../components/consultation/TreatmentPlanUI'
 import { parseReasonForVisit } from '../constants/visitReasons'
-import { parseTeeth, formatTeethLabel } from '../lib/toothMetadata'
 
 type QueueRow = {
   id: string
@@ -48,7 +47,6 @@ export function QueuePage() {
   const [discountModalRow, setDiscountModalRow] = useState<QueueRow | null>(null)
   const [editTreatmentRow, setEditTreatmentRow] = useState<QueueRow | null>(null)
   const editTreatmentRollbackRef = useRef<() => Promise<void>>(() => Promise.resolve())
-  const [expandedProcedureIds, setExpandedProcedureIds] = useState<Record<string, boolean>>({})
   
   const navigate = useNavigate()
 
@@ -155,94 +153,13 @@ export function QueuePage() {
     api.download(`/api/queue/export?${query}`, `queue_export.${format}`);
   }
 
-function QueuePatientCell({ 
-  row, 
-  isOpen, 
-  onToggle 
-}: { 
-  row: any; 
-  isOpen: boolean; 
-  onToggle: () => void; 
-}) {
-  const pending = row.original.pendingTreatments || [];
-  const hasTreatments = pending.length > 0;
-
-  return (
-    <div 
-      className="space-y-1.5"
-      onDoubleClick={() => {
-        if (hasTreatments) onToggle();
-      }}
-    >
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="font-semibold text-slate-900 cursor-default">{row.original.name}</span>
-        {hasTreatments && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggle();
-            }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/90 shadow-2xs transition-colors cursor-pointer select-none"
-            title={isOpen ? "Click to collapse procedures" : "Click to view procedures"}
-          >
-            <Clock className="w-3 h-3 text-amber-600 shrink-0" />
-            <span>{pending.length} {pending.length === 1 ? 'Procedure' : 'Procedures'}</span>
-            <ChevronDown className={`w-3 h-3 text-amber-600 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
-          </button>
-        )}
-      </div>
-
-      {hasTreatments && isOpen && (
-        <div className="space-y-1 pt-1 pl-2 border-l-2 border-amber-300">
-          {pending.map((pt: any, idx: number) => {
-            const nextNum = pt.nextSession?.sittingNumber || (pt.completedCount + 1);
-            const schedDate = pt.nextSession?.plannedDate
-              ? new Date(pt.nextSession.plannedDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-              : null;
-            const teeth = parseTeeth(pt);
-            const teethTag = teeth.length > 0 ? (teeth.length === 1 ? ` #${teeth[0]}` : ` #${teeth.join(', ')}`) : '';
-            const teethLabel = formatTeethLabel(pt);
-            return (
-              <div
-                key={idx}
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-900 border border-amber-200/80 shadow-2xs max-w-full truncate"
-                title={`Unfinished treatment: ${pt.treatmentName}${teeth.length > 0 ? ` (${teethLabel})` : ''} • Sitting ${nextNum}/${pt.totalSittings}${schedDate ? ` • Scheduled: ${schedDate}` : ''}`}
-              >
-                <Clock className="w-3 h-3 text-amber-600 shrink-0" />
-                <span className="truncate">
-                  {pt.treatmentName}{teethTag} • Sitting {nextNum}/{pt.totalSittings}
-                  {schedDate ? ` • ${schedDate}` : ''}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
   const columns: ColumnDef<QueueRow>[] = useMemo(() => [
     {
       accessorKey: "name",
       header: "Patient Name",
-      cell: ({ row }) => {
-        const patientKey = row.original.patientId || row.original.id;
-        const isOpen = !!expandedProcedureIds[patientKey];
-        return (
-          <QueuePatientCell
-            row={row}
-            isOpen={isOpen}
-            onToggle={() => {
-              setExpandedProcedureIds(prev => ({
-                ...prev,
-                [patientKey]: !prev[patientKey]
-              }));
-            }}
-          />
-        );
-      }
+      cell: ({ row }) => (
+        <span className="font-semibold text-slate-900 cursor-default">{row.original.name}</span>
+      )
     },
     {
       accessorKey: "reasonForVisit",
@@ -310,6 +227,25 @@ function QueuePatientCell({
         const discount = item.discount || 0;
         const hasDiscount = discount > 0;
 
+        if (hasDiscount) {
+          return (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDiscountModalRow(item);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 hover:border-amber-400 shadow-2xs cursor-pointer transition-all"
+              title={`Discount: ₹${discount}${item.discountReason ? ` (${item.discountReason})` : ''} — Click to view breakup / edit`}
+            >
+              <Tag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>
+                Discount: <span className="font-bold text-amber-900">₹{discount}</span>
+              </span>
+            </button>
+          );
+        }
+
         return (
           <button
             type="button"
@@ -317,27 +253,17 @@ function QueuePatientCell({
               e.stopPropagation();
               setDiscountModalRow(item);
             }}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-all shadow-xs ${
-              hasDiscount
-                ? 'bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 hover:border-amber-400 font-semibold cursor-pointer'
-                : 'bg-slate-50 text-slate-600 border border-dashed border-slate-300 hover:bg-slate-100 hover:text-indigo-600 hover:border-indigo-300 cursor-pointer'
-            }`}
-            title={hasDiscount ? `Discount: ₹${discount}${item.discountReason ? ` (${item.discountReason})` : ''} — Click to view breakup / edit` : 'Click to give discount & view bill breakup'}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border-2 border-amber-400 hover:bg-amber-100 hover:border-amber-500 shadow-2xs cursor-pointer transition-all"
+            title="Add Doctor Discount & View Bill Breakup"
           >
-            <Tag className={`w-3.5 h-3.5 ${hasDiscount ? 'text-amber-600' : 'text-slate-400'}`} />
-            {hasDiscount ? (
-              <span>
-                Discount: <span className="font-bold text-amber-900">₹{discount}</span>
-              </span>
-            ) : (
-              <span>Nil <span className="text-[10px] text-slate-400 font-normal">(+ Add)</span></span>
-            )}
+            <Tag className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>+ Add Discount</span>
           </button>
         );
       }
     },
     {
-      accessorKey: "action",
+      accessorKey: "status",
       header: "Status",
       cell: ({ row }) => {
         const item = row.original;
@@ -348,63 +274,92 @@ function QueuePatientCell({
                                     normalizedStatus === 'dispensing' ||
                                     normalizedStatus === 'payment';
 
-        let actionButton = null;
-        if (canManageClinical) {
-          if (item.status === 'Called' || item.status === 'With Doctor' || item.status === 'Waiting' || item.status === 'In Progress' || item.status === 'Transferred') {
-            const hasConsultation = consultations.some(c => c.visitId === item.visitId);
-            const isResuming = item.status === 'With Doctor' || item.status === 'Transferred' || hasConsultation;
-            actionButton = (
-              <Button size="sm" variant="default" className="h-9 bg-indigo-600 hover:bg-indigo-700 shadow-sm text-white" onClick={() => handleAction(item.id, 'Start')}>
-                <PlayCircle className="mr-2 h-4 w-4" /> {isResuming ? 'Resume Consulting' : 'Start Consulting'}
-              </Button>
-            );
-          } else if (isReadyForReception) {
-            actionButton = (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800">
-                  Ready at Reception
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setEditTreatmentRow(item)}
-                  className="h-7.5 px-2.5 text-xs font-bold border-teal-300 text-teal-700 hover:bg-teal-50 hover:text-teal-800 hover:border-teal-400 shadow-2xs flex items-center gap-1 cursor-pointer transition-colors"
-                  title="Edit procedures for this patient"
-                >
-                  <Edit2 className="w-3.5 h-3.5 text-teal-600" />
-                  Edit Treatment
-                </Button>
-              </div>
-            );
-          } else if (item.status === 'Paid' || item.status === 'Completed') {
-            actionButton = (
-              <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800">
-                {item.status}
-              </span>
-            );
-          }
+        if (isReadyForReception) {
+          return (
+            <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800">
+              Ready at Reception
+            </span>
+          );
+        }
+
+        if (item.status === 'Transferred') {
+          return (
+            <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800">
+              Transferred
+            </span>
+          );
+        }
+
+        if (item.status === 'Paid' || item.status === 'Completed') {
+          return (
+            <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800">
+              {item.status}
+            </span>
+          );
         }
 
         return (
-          <div className="flex items-center gap-2">
-            {item.status === 'Transferred' && (
-              <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800">
-                Transferred
-              </span>
-            )}
-            {actionButton ? actionButton : (
-              <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700">
-                {item.status}
-              </span>
-            )}
-          </div>
+          <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-slate-100 text-slate-700">
+            {item.status}
+          </span>
         );
       }
+    },
+    {
+      accessorKey: "action",
+      header: "Action",
+      cell: ({ row }) => {
+        const item = row.original;
+        const normalizedStatus = (item.status || '').toLowerCase().trim();
+        const isReadyForReception = normalizedStatus === 'ready at reception' || 
+                                    normalizedStatus === 'ready for reception' || 
+                                    normalizedStatus === 'ready for payment' ||
+                                    normalizedStatus === 'dispensing' ||
+                                    normalizedStatus === 'payment';
+
+        if (!canManageClinical) {
+          return <span className="text-slate-400 text-xs">—</span>;
+        }
+
+        if (item.status === 'Called' || item.status === 'With Doctor' || item.status === 'Waiting' || item.status === 'In Progress' || item.status === 'Transferred') {
+          const hasConsultation = consultations.some(c => c.visitId === item.visitId);
+          const isResuming = item.status === 'With Doctor' || item.status === 'Transferred' || hasConsultation;
+          return (
+            <Button size="sm" variant="default" className="h-8 bg-indigo-600 hover:bg-indigo-700 shadow-sm text-white text-xs font-medium" onClick={() => handleAction(item.id, 'Start')}>
+              <PlayCircle className="mr-1.5 h-3.5 w-3.5" /> {isResuming ? 'Resume Consulting' : 'Start Consulting'}
+            </Button>
+          );
+        }
+
+        if (isReadyForReception) {
+          return (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setEditTreatmentRow(item)}
+              className="h-8 px-3 text-xs font-bold border-teal-300 text-teal-700 hover:bg-teal-50 hover:text-teal-800 hover:border-teal-400 shadow-2xs flex items-center gap-1.5 cursor-pointer transition-colors"
+              title="Edit procedures for this patient"
+            >
+              <Edit2 className="w-3.5 h-3.5 text-teal-600" />
+              Edit Treatment
+            </Button>
+          );
+        }
+
+        return <span className="text-slate-400 text-xs">—</span>;
+      }
     }
-  ], [expandedProcedureIds, canManageClinical, consultations]);
+  ], [canManageClinical, consultations]);
 
   return (
     <div className="space-y-6 pb-8 w-full min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Queue</h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Real-time consultation and clinical treatment queue</p>
+        </div>
+      </div>
+
       <div className="bg-white rounded-2xl border border-slate-100/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] overflow-hidden flex flex-col w-full min-w-0">
         <DataTableToolbar
           searchQuery={search}

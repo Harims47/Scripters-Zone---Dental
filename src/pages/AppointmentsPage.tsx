@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Search, Calendar as CalendarIcon, Clock, Edit2, XCircle, FileText, CheckCircle2, Eye } from 'lucide-react'
+import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2 } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import { Button } from '../components/ui/button'
@@ -19,21 +19,25 @@ import {
 import { WhatsAppActionButton } from '../components/communication/WhatsAppActionButton'
 import { type AppointmentStatus } from '../lib/mock-data'
 import { useClinicContext } from '../context/ClinicContext'
-import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
-import type { PaginationMeta, PaginatedResponse, Appointment } from '../types/domain'
+import type { PaginationMeta, PaginatedResponse } from '../types/domain'
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector'
 
 interface AppointmentRow {
   id: string
+  source: 'DIRECT_BOOKING' | 'CLINICAL_SITTING'
+  sourceLabel: string
   patientId: string
   patientName: string
   patientPhone: string
   date: string
   time: string
-  doctorId: string
+  doctorId: string | null
+  doctorName?: string
   type: string
-  status: AppointmentStatus
+  procedureName: string
+  sittingInfo: string | null
+  status: AppointmentStatus | string
   notes: string
   photoUrl?: string
   preferredCommunicationChannel?: 'AUTO' | 'WHATSAPP' | 'SMS' | 'EMAIL'
@@ -42,20 +46,40 @@ interface AppointmentRow {
 
 export function AppointmentsPage() {
   const { patients, visits, staff, addAppointment, updateAppointment, confirmAppointmentArrival } = useClinicContext()
-  const { currentUser } = useAuth()
-  const isReceptionist = currentUser?.role === 'Receptionist'
   const navigate = useNavigate()
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [filterSource, setFilterSource] = useState<'all' | 'direct' | 'sitting'>('all')
+  const [filterProcedure, setFilterProcedure] = useState('all-procedures')
   const [filterDate, setFilterDate] = useState('all-dates')
-  const [filterStatus, setFilterStatus] = useState('all-status')
-  const [filterDoctor, setFilterDoctor] = useState('all-doctors')
+  const [catalogProcedures, setCatalogProcedures] = useState<string[]>([])
 
   const [data, setData] = useState<AppointmentRow[]>([])
   const [meta, setMeta] = useState<PaginationMeta>({ currentPage: 1, pageSize: 10, totalRecords: 0, totalPages: 0 })
   const [isLoading, setIsLoading] = useState(false)
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
+
+  useEffect(() => {
+    api.get<any[]>('/api/treatments/catalog').then(res => {
+      if (Array.isArray(res)) {
+        const names = Array.from(new Set(res.map((r: any) => r.name).filter(Boolean))).sort() as string[]
+        setCatalogProcedures(names)
+      }
+    }).catch(console.error)
+  }, [])
+
+  const availableProcedures = useMemo(() => {
+    const set = new Set(catalogProcedures)
+    data.forEach(d => {
+      if (d.procedureName) {
+        const clean = d.procedureName.replace(/\s*\(#.*?\)\s*/, '').trim()
+        if (clean) set.add(clean)
+      }
+      if (d.type) set.add(d.type)
+    })
+    return Array.from(set).sort()
+  }, [catalogProcedures, data])
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300)
@@ -64,23 +88,28 @@ export function AppointmentsPage() {
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }))
-  }, [debouncedSearch, filterDate, filterStatus, filterDoctor])
+  }, [debouncedSearch, filterSource, filterProcedure, filterDate])
 
-  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fDate: string, fStatus: string, fDoctor: string) => {
+  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fProcedure: string, fDate: string) => {
     setIsLoading(true)
     try {
-      const res = await api.get<PaginatedResponse<Appointment & { patient?: any }>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&date=${fDate}&status=${fStatus}&doctor=${fDoctor}`)
+      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}`)
       const payload = res as any
       if (payload.data && payload.meta) {
         const mappedData: AppointmentRow[] = payload.data.map((a: any) => ({
           id: a.id,
+          source: a.source || 'DIRECT_BOOKING',
+          sourceLabel: a.sourceLabel || (a.source === 'CLINICAL_SITTING' ? 'Consultation Sitting' : 'Registration / Direct Booking'),
           patientId: a.patientId,
-          patientName: a.patient?.name || 'Unknown',
-          patientPhone: a.patient?.phone || '-',
+          patientName: a.patientName || a.patient?.name || 'Unknown',
+          patientPhone: a.patientPhone || a.patient?.phone || '-',
           date: a.date,
-          time: a.time,
-          doctorId: a.providerId,
-          type: a.type,
+          time: a.time || '10:00 AM',
+          doctorId: a.doctorId || a.providerId || null,
+          doctorName: a.doctorName || '',
+          type: a.type || 'Consultation',
+          procedureName: a.procedureName || a.type || 'Consultation',
+          sittingInfo: a.sittingInfo || null,
           status: a.status as AppointmentStatus,
           notes: a.notes || '',
           preferredCommunicationChannel: a.patient?.preferredCommunicationChannel,
@@ -97,8 +126,8 @@ export function AppointmentsPage() {
   }, [])
 
   useEffect(() => {
-    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterDate, filterStatus, filterDoctor)
-  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterDate, filterStatus, filterDoctor, fetchAppointments])
+    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate)
+  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, fetchAppointments])
 
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -115,25 +144,9 @@ export function AppointmentsPage() {
   const [cancelTarget, setCancelTarget] = useState<AppointmentRow | null>(null)
 
 
-  const handleOpenCreate = () => {
-    setActiveItem({
-      status: 'Scheduled',
-      type: 'Consultation',
-      date: new Date().toISOString().split('T')[0]
-    })
-    setDrawerMode('create')
-    setDrawerOpen(true)
-  }
-
   const handleOpenView = (row: AppointmentRow) => {
     setActiveItem(row)
     setDrawerMode('view')
-    setDrawerOpen(true)
-  }
-
-  const handleOpenEdit = (row: AppointmentRow) => {
-    setActiveItem(row)
-    setDrawerMode('edit')
     setDrawerOpen(true)
   }
 
@@ -153,7 +166,7 @@ export function AppointmentsPage() {
         await updateAppointment({
           id: activeItem.id,
           patientId: activeItem.patientId,
-          providerId: activeItem.doctorId,
+          providerId: activeItem.doctorId || undefined,
           date: activeItem.date,
           time: activeItem.time,
           type: activeItem.type as any,
@@ -205,15 +218,35 @@ export function AppointmentsPage() {
     }
   }
 
-
-
   const columns: ColumnDef<AppointmentRow>[] = [
+    {
+      header: "Source",
+      accessorKey: "source",
+      cell: ({ row }) => {
+        const isSitting = row.original.source === 'CLINICAL_SITTING'
+        return (
+          <Badge
+            variant="outline"
+            className={
+              isSitting
+                ? "bg-teal-50 text-teal-700 border-teal-200 font-medium whitespace-nowrap"
+                : "bg-indigo-50 text-indigo-700 border-indigo-200 font-medium whitespace-nowrap"
+            }
+          >
+            {isSitting ? 'Consultation Sitting' : 'Registration / Direct'}
+          </Badge>
+        )
+      }
+    },
     {
       header: "Patient",
       accessorKey: "patientName",
       cell: ({ row }) => (
         <div>
           <span className="font-semibold text-slate-900 block">{row.original.patientName}</span>
+          {row.original.patientPhone && row.original.patientPhone !== '-' && (
+            <span className="text-xs text-slate-500 font-normal">{row.original.patientPhone}</span>
+          )}
         </div>
       )
     },
@@ -222,25 +255,35 @@ export function AppointmentsPage() {
       accessorKey: "date",
       cell: ({ row }) => (
         <div>
-          <div className="text-slate-900">{row.original.date}</div>
-          <div className="text-sm text-slate-500">{row.original.time}</div>
+          <div className="text-slate-900 font-medium">{row.original.date}</div>
+          <div className="text-xs text-slate-500">{row.original.time}</div>
         </div>
       )
     },
     {
-      header: "Provider",
+      header: "Doctor / Provider",
       accessorKey: "doctorId",
       cell: ({ row }) => {
         const doc = (staff || []).find((d: any) => d.id === row.original.doctorId)
+        const name = row.original.doctorName || doc?.name || row.original.doctorId || '-'
         return (
-          <span className="text-sm font-medium text-slate-700">{doc?.name || row.original.doctorId}</span>
+          <span className="text-sm font-medium text-slate-700">{name}</span>
         )
       }
     },
     {
-      header: "Type",
-      accessorKey: "type",
-      cell: ({ row }) => <span className="text-slate-700">{row.original.type}</span>
+      header: "Procedure / Purpose",
+      accessorKey: "procedureName",
+      cell: ({ row }) => (
+        <div>
+          <span className="text-slate-800 font-medium block">{row.original.procedureName || row.original.type}</span>
+          {row.original.sittingInfo && (
+            <Badge variant="outline" className="mt-1 bg-amber-50 text-amber-700 border-amber-200 text-[11px] py-0 px-1.5 font-normal">
+              {row.original.sittingInfo}
+            </Badge>
+          )}
+        </div>
+      )
     },
     {
       header: "Status",
@@ -250,55 +293,7 @@ export function AppointmentsPage() {
         if (hasActiveVisit && ['Scheduled'].includes(row.original.status)) {
           return <Badge variant="statusActive">In Clinic</Badge>
         }
-        return getAppointmentStatusBadge(row.original.status)
-      }
-    },
-    {
-      id: "actions",
-      header: "Actions",
-      cell: ({ row }) => {
-        const hasActiveVisit = visits.some(v => v.patientId === row.original.patientId && ['IN_PROGRESS', 'WAITING', 'READY_FOR_PAYMENT'].includes(v.status));
-        
-        return (
-          <div className="flex items-center justify-end gap-2">
-            {['Scheduled'].includes(row.original.status) && !hasActiveVisit && (
-              <Button 
-                size="sm" 
-                className="h-8 px-3 text-xs shadow-sm bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg" 
-                onClick={(e) => { e.stopPropagation(); initiateCheckIn(row.original); }}
-              >
-                Check In
-              </Button>
-            )}
-            {!isReceptionist && ['Scheduled'].includes(row.original.status) && (
-              <>
-                <Button size="icon" className="h-8 w-8 shadow-sm bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg" onClick={(e) => { e.stopPropagation(); handleOpenEdit(row.original); }} aria-label="Edit appointment">
-                  <Edit2 className="w-4 h-4" />
-                </Button>
-                <Button size="icon" className="h-8 w-8 shadow-sm bg-rose-500 hover:bg-rose-600 text-white rounded-lg" onClick={(e) => { e.stopPropagation(); initiateCancel(row.original); }} aria-label="Cancel appointment">
-                  <XCircle className="w-4 h-4" />
-                </Button>
-              </>
-            )}
-            {['Scheduled', 'Checked In'].includes(row.original.status) && (
-              <WhatsAppActionButton
-                type={row.original.date > new Date().toISOString().split('T')[0] ? 'APPOINTMENT_REMINDER' : 'APPOINTMENT_CONFIRMATION'}
-                entityType="APPOINTMENT"
-                entityId={row.original.id}
-                patientId={row.original.patientId}
-                recipientName={row.original.patientName}
-                recipientPhone={row.original.patientPhone}
-                preferredCommunicationChannel={row.original.preferredCommunicationChannel}
-                whatsappAvailable={row.original.whatsappAvailable}
-                variant="icon"
-                label="Send via WhatsApp"
-              />
-            )}
-            <Button size="icon" onClick={(e) => { e.stopPropagation(); handleOpenView(row.original); }} className="h-8 w-8 shadow-sm bg-slate-800 hover:bg-slate-900 text-white rounded-lg" aria-label="View appointment">
-              <Eye className="w-4 h-4" />
-            </Button>
-          </div>
-        )
+        return getAppointmentStatusBadge(row.original.status as AppointmentStatus)
       }
     }
   ]
@@ -321,63 +316,57 @@ export function AppointmentsPage() {
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Appointments</h1>
           <p className="text-slate-500 mt-1">Manage scheduled patient appointments and doctors.</p>
         </div>
-        <Button onClick={handleOpenCreate} className="shadow-sm w-full sm:w-auto">
-          <Plus className="w-4 h-4 mr-2" />
-          New Appointment
-        </Button>
       </div>
 
       <DataTableToolbar
         searchQuery={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search patient or phone..."
-        exportOptions={{ 
-          pdf: true, 
-          excel: true, 
+        exportOptions={{
+          pdf: true,
+          excel: true,
           csv: true,
           onExport: (format) => {
             const query = new URLSearchParams({
               format,
               ...(search ? { search } : {}),
-              date: filterDate,
-              status: filterStatus,
-              doctor: filterDoctor
+              source: filterSource,
+              procedure: filterProcedure,
+              date: filterDate
             }).toString();
             api.download(`/api/appointments/export?${query}`, `appointments_export.${format}`);
           }
         }}
         filterSlot={
           <>
-            <select 
-              value={filterDate} 
-              onChange={e => setFilterDate(e.target.value)}
-              className="flex h-9 w-[150px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            <select
+              value={filterSource}
+              onChange={e => setFilterSource(e.target.value as any)}
+              className="flex h-9 w-[160px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
             >
+              <option value="all">All Sources</option>
+              <option value="direct">Direct Bookings</option>
+              <option value="sitting">Consulting Sittings</option>
+            </select>
+            <select
+              value={filterProcedure}
+              onChange={e => setFilterProcedure(e.target.value)}
+              className="flex h-9 w-[190px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
+            >
+              <option value="all-procedures">All Procedures</option>
+              {availableProcedures.map((proc) => (
+                <option key={proc} value={proc}>{proc}</option>
+              ))}
+            </select>
+            <select
+              value={filterDate}
+              onChange={e => setFilterDate(e.target.value)}
+              className="flex h-9 w-[140px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
+            >
+              <option value="all-dates">All Dates</option>
               <option value="today">Today</option>
               <option value="tomorrow">Tomorrow</option>
               <option value="next-7-days">Next 7 Days</option>
-              <option value="all-dates">All Dates</option>
-            </select>
-            <select 
-              value={filterStatus}
-              onChange={e => setFilterStatus(e.target.value)}
-              className="flex h-9 w-[150px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <option value="all-status">All Statuses</option>
-              <option value="scheduled">Scheduled</option>
-              
-              <option value="checked-in">Checked In</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-            <select 
-              value={filterDoctor}
-              onChange={e => setFilterDoctor(e.target.value)}
-              className="flex h-9 w-[150px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <option value="all-doctors">All Doctors</option>
-              {(staff || []).filter((s: any) => s.role && s.role.includes('Doctor') && s.status !== 'Inactive').map((doc: any) => (
-                <option key={doc.id} value={doc.id}>{doc.name}</option>
-              ))}
             </select>
           </>
         }
@@ -551,14 +540,26 @@ export function AppointmentsPage() {
                   </div>
                 </div>
 
-                <div>
-                  <ReasonForVisitSelector
-                    label="Appointment Type / Reason"
-                    disabled={drawerMode === 'view'}
-                    value={activeItem.type || ''}
-                    onChange={val => setActiveItem(prev => ({ ...prev, type: val }))}
-                  />
-                </div>
+                {activeItem.source === 'CLINICAL_SITTING' ? (
+                  <div className="space-y-2">
+                    <label className="text-sm font-semibold text-slate-700">Clinical Sitting & Procedure</label>
+                    <div className="p-3.5 bg-teal-50/60 rounded-xl border border-teal-200/70 flex flex-col gap-1">
+                      <span className="font-semibold text-teal-900 text-sm">{activeItem.procedureName || activeItem.type}</span>
+                      {activeItem.sittingInfo && (
+                        <span className="text-xs text-teal-700 font-medium">{activeItem.sittingInfo}</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <ReasonForVisitSelector
+                      label="Appointment Type / Reason"
+                      disabled={drawerMode === 'view'}
+                      value={activeItem.type || ''}
+                      onChange={val => setActiveItem(prev => ({ ...prev, type: val }))}
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <label className="text-sm font-semibold text-slate-700">Notes / Reason</label>
@@ -583,7 +584,7 @@ export function AppointmentsPage() {
                       onChange={e => setActiveItem(prev => ({ ...prev, status: e.target.value as AppointmentStatus }))}
                     >
                       <option value="Scheduled">Scheduled</option>
-                      
+
                       <option value="Checked In">Checked In</option>
                       <option value="Completed">Completed</option>
                       <option value="Cancelled">Cancelled</option>
@@ -621,7 +622,7 @@ export function AppointmentsPage() {
                     className="w-full sm:w-auto"
                   />
                 )}
-                {['Scheduled'].includes(activeItem.status || '') && (
+                {activeItem.source !== 'CLINICAL_SITTING' && ['Scheduled'].includes(activeItem.status || '') && (
                   <>
                     <Button className="w-full sm:w-auto border-teal-600 bg-teal-600 hover:bg-teal-700 text-white" onClick={() => { initiateCheckIn(activeItem as AppointmentRow); }}>
                       Check In
@@ -633,6 +634,11 @@ export function AppointmentsPage() {
                       Edit
                     </Button>
                   </>
+                )}
+                {activeItem.source === 'CLINICAL_SITTING' && activeItem.patientId && (
+                  <Button className="w-full sm:w-auto bg-teal-600 hover:bg-teal-700 text-white" onClick={() => { setDrawerOpen(false); navigate(`/doctor/patient/${activeItem.patientId}`); }}>
+                    Open Patient Chart
+                  </Button>
                 )}
               </DrawerFooterActions>
             ) : (

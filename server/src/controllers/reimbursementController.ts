@@ -155,11 +155,11 @@ export const createReimbursement = async (req: Request, res: Response, next: Nex
     }
 
     // 3. Resolve logged-in Doctor information
-    let doctorName = req.user?.staff?.name || req.user?.username || 'Doctor';
+    let doctorName = req.user?.staff?.name || req.user?.username || 'Dr. N MOHAMED RAFI B D S';
     if (!doctorName.startsWith('Dr.')) {
       doctorName = `Dr. ${doctorName}`;
     }
-    const doctorRegNo = req.user?.staff?.permissions?.regNo || null;
+    const doctorRegNo = req.user?.staff?.permissions?.regNo || '1305';
     const doctorId = req.user?.staffId || req.user?.id || null;
 
     // 4. Resolve Clinic metadata (prefer client passed or authoritative configuration)
@@ -255,8 +255,8 @@ export const downloadReimbursementPDF = async (req: Request, res: Response, next
       patientAge: doc.patientAgeSnapshot,
       patientGender: doc.patientGenderSnapshot,
       patientPhone: doc.patientPhoneSnapshot,
-      doctorName: doc.doctorNameSnapshot,
-      doctorRegNo: doc.doctorRegNoSnapshot || undefined,
+      doctorName: doc.doctorNameSnapshot || 'Dr. N MOHAMED RAFI B D S',
+      doctorRegNo: doc.doctorRegNoSnapshot || '1305',
       clinicName: doc.clinicNameSnapshot,
       clinicAddress: doc.clinicAddressSnapshot,
       clinicPhone: doc.clinicPhoneSnapshot

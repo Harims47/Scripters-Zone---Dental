@@ -2,7 +2,7 @@ import PDFDocument from 'pdfkit';
 import path from 'path';
 import fs from 'fs';
 import { PDF_THEME } from './pdfTheme';
-import { ClinicBranding, formatAddressLines, formatCurrency, cleanDoctorName } from './clinicBranding';
+import { ClinicBranding, formatAddressLines, formatCurrency, cleanDoctorName, resolveSignaturePath } from './clinicBranding';
 
 export interface DataTableColumn {
   key: string;
@@ -658,6 +658,21 @@ export const renderSignatureBlock = (
 
   // Signature line
   const lineY = startY + 36;
+
+  // Digital Signature Image (placed right above the line)
+  const sigPath = resolveSignaturePath();
+  if (sigPath && fs.existsSync(sigPath)) {
+    try {
+      const sigW = 105;
+      const sigH = 21;
+      const sigX = blockX + blockW - sigW;
+      const sigY = lineY - sigH - 2;
+      doc.image(sigPath, sigX, sigY, { width: sigW, height: sigH });
+    } catch (sigErr) {
+      console.error('Failed to render digital signature image on PDF:', sigErr);
+    }
+  }
+
   doc.moveTo(blockX, lineY)
     .lineTo(blockX + blockW, lineY)
     .lineWidth(0.5)
@@ -670,15 +685,20 @@ export const renderSignatureBlock = (
     .text(drName, blockX, lineY + 6, { width: blockW, align: 'right' });
 
   let curY = lineY + 19;
-  if (doctor.title) {
-    doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
-      .text(doctor.title, blockX, curY, { width: blockW, align: 'right' });
-    curY += 11;
-  }
+  const docTitle = doctor.title || 'Dental Surgeon';
+  doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+    .text(docTitle, blockX, curY, { width: blockW, align: 'right' });
+  curY += 11;
 
-  if (doctor.email) {
+  // Registration number (default to authoritative 1305)
+  const regNumber = doctor.regNo || '1305';
+  doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+    .text(`Reg. No: ${regNumber}`, blockX, curY, { width: blockW, align: 'right' });
+  curY += 11;
+
+  if (doctor.clinicName) {
     doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
-      .text(doctor.email, blockX, curY, { width: blockW, align: 'right' });
+      .text(doctor.clinicName, blockX, curY, { width: blockW, align: 'right' });
     curY += 11;
   }
 
@@ -689,15 +709,9 @@ export const renderSignatureBlock = (
     curY += 11;
   }
 
-  if (doctor.clinicName) {
+  if (doctor.email) {
     doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
-      .text(doctor.clinicName, blockX, curY, { width: blockW, align: 'right' });
-    curY += 11;
-  }
-
-  if (doctor.regNo) {
-    doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
-      .text(`Reg No: ${doctor.regNo}`, blockX, curY, { width: blockW, align: 'right' });
+      .text(doctor.email, blockX, curY, { width: blockW, align: 'right' });
     curY += 11;
   }
 
