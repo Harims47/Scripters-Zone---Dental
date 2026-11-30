@@ -71,7 +71,6 @@ export async function syncMasterCatalogs(customData?: CatalogSyncData) {
         form: med.form,
         unit: med.unit,
         stockWarningLevel: med.stockWarningLevel ?? 10,
-        currentStock: med.currentStock ?? 0,
         unitPrice: med.unitPrice ?? 0,
         status: med.status || 'Active',
       },
@@ -88,6 +87,18 @@ export async function syncMasterCatalogs(customData?: CatalogSyncData) {
         status: med.status || 'Active',
       },
     });
+
+    // Reconcile currentStock from StockMovement ledger if movements exist
+    const latestMovement = await prisma.stockMovement.findFirst({
+      where: { medicineId: med.id },
+      orderBy: { createdAt: 'desc' }
+    });
+    if (latestMovement && typeof latestMovement.balanceAfter === 'number') {
+      await prisma.medicine.update({
+        where: { id: med.id },
+        data: { currentStock: latestMovement.balanceAfter }
+      });
+    }
     medicinesCount++;
   }
 

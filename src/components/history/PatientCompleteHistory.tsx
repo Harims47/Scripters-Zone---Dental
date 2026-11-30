@@ -3,6 +3,7 @@ import { api, API_BASE_URL } from '../../lib/api'
 import type { PatientHistoryData, DentalImage } from '../../types/domain'
 import { getToothInfo, parseTeeth, formatTeethLabel } from '../../lib/toothMetadata'
 import { DentalImageViewerModal } from '../consultation/DentalImageViewerModal'
+import { PatientAvatar } from '../patients/PatientPhotoModal'
 import { 
   Calendar, 
   Clock, 
@@ -221,19 +222,19 @@ export function PatientCompleteHistory({
       <div className="bg-white border-b border-slate-200 px-6 py-5 shrink-0 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="relative">
-              {patient.photoUrl ? (
-                <img 
-                  src={patient.photoUrl} 
-                  alt={patient.name} 
-                  className="w-14 h-14 rounded-2xl object-cover border-2 border-slate-100 shadow-sm"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-700 font-bold flex items-center justify-center text-lg border border-indigo-100 shadow-sm">
-                  {patient.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-                </div>
-              )}
-            </div>
+            <PatientAvatar
+              photoUrl={patient.photoUrl}
+              name={patient.name}
+              size="md"
+              className="w-14 h-14 rounded-2xl"
+              fallbackClassName="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-700 font-bold border border-indigo-100 shadow-sm"
+              patientInfo={{
+                id: patient.id,
+                age: patient.age,
+                gender: patient.gender,
+                phone: patient.phone
+              }}
+            />
 
             <div className="space-y-1">
               <div className="flex items-center gap-2.5 flex-wrap">

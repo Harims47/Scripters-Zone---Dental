@@ -464,6 +464,7 @@ export function QueuePage() {
                 currentVisitId={editTreatmentRow.visitId}
                 treatmentFee={editTreatmentRow.treatmentFee}
                 isFeeLocked={true}
+                initialEdit={true}
                 onRegisterRollback={(fn) => { editTreatmentRollbackRef.current = fn; }}
                 onDone={async () => {
                   setEditTreatmentRow(null);

@@ -281,6 +281,8 @@ export interface ProcurementReportResponse {
     paymentMethodBreakdown?: Record<string, number>;
     totalLabOrders?: number;
     totalLabExpenses?: number;
+    labOrdersGoing?: number;
+    labOrdersCollected?: number;
   };
   data: ProcurementReportItem[];
   bills?: ProcurementReportBillItem[];

@@ -240,7 +240,7 @@ export const addTreatmentPlanItem = async (
               labId: labRequest.labId,
               patientId,
               treatmentPlanItemId: item.id,
-              visitId: isDirectCompleted ? completedVisitId || null : null,
+              visitId: completedVisitId || null,
               doctorId:
                 (req.user as any)?.staffId || (req.user as any)?.id || null,
               workType: (
@@ -331,7 +331,7 @@ export const addTreatmentPlanItem = async (
             labId: labRequest.labId,
             patientId,
             treatmentPlanItemId: item.id,
-            visitId: isDirectCompleted ? completedVisitId || null : null,
+            visitId: completedVisitId || null,
             doctorId:
               (req.user as any)?.staffId || (req.user as any)?.id || null,
             workType: (
@@ -1214,6 +1214,7 @@ export const snapshotTreatmentPlan = async (
         items: {
           include: {
             sessions: true,
+            labRequests: true,
           },
         },
       },
@@ -1313,6 +1314,38 @@ export const restoreTreatmentPlanSnapshot = async (
                     : null,
                   followUpInstructions: s.followUpInstructions || null,
                   fee: s.fee ?? 0,
+                },
+              });
+            }
+          }
+
+          if (Array.isArray(item.labRequests)) {
+            for (const lr of item.labRequests) {
+              await tx.labRequest.create({
+                data: {
+                  id: lr.id,
+                  labId: lr.labId,
+                  patientId: lr.patientId || patientId,
+                  treatmentPlanItemId: created.id,
+                  visitId: lr.visitId || null,
+                  doctorId: lr.doctorId || null,
+                  workType: lr.workType || 'Prosthetic',
+                  toothNumbers: lr.toothNumbers || null,
+                  shade: lr.shade || null,
+                  sentDate: lr.sentDate ? new Date(lr.sentDate) : null,
+                  expectedDeliveryDate: lr.expectedDeliveryDate ? new Date(lr.expectedDeliveryDate) : null,
+                  receivedDate: lr.receivedDate ? new Date(lr.receivedDate) : null,
+                  status: lr.status || 'Order to Send',
+                  instructions: lr.instructions || null,
+                  cost: lr.cost || 0,
+                  receivedNotes: lr.receivedNotes || null,
+                  sentBy: lr.sentBy || null,
+                  labTechnicianName: lr.labTechnicianName || null,
+                  labTechnicianPhone: lr.labTechnicianPhone || null,
+                  receivedBy: lr.receivedBy || null,
+                  deliveredBy: lr.deliveredBy || null,
+                  deliveryPhone: lr.deliveryPhone || null,
+                  createdAt: lr.createdAt ? new Date(lr.createdAt) : undefined,
                 },
               });
             }

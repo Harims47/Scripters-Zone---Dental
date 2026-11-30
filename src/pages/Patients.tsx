@@ -28,6 +28,7 @@ import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelec
 import { useClinicContext } from '../context/ClinicContext';
 import { useAuth } from '../context/AuthContext';
 import { PatientImportModal } from '../components/patients/PatientImportModal';
+import { PatientAvatar } from '../components/patients/PatientPhotoModal';
 import { api } from '../lib/api';
 
 const MySwal = withReactContent(Swal);
@@ -304,13 +305,18 @@ export function PatientsPage() {
       header: "Patient",
       cell: ({ row }) => (
         <div className="flex items-center gap-3">
-          {row.original.photoUrl ? (
-            <img src={row.original.photoUrl} alt={row.original.name} className="w-8 h-8 rounded-md object-cover shadow-sm border border-slate-200" />
-          ) : (
-            <div className="w-8 h-8 rounded-md bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-sm shrink-0 border border-indigo-100">
-              {row.original.name.substring(0, 2).toUpperCase()}
-            </div>
-          )}
+          <PatientAvatar
+            photoUrl={row.original.photoUrl}
+            name={row.original.name}
+            size="xs"
+            fallbackClassName="w-8 h-8 rounded-md bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold text-sm shrink-0 border border-indigo-100"
+            patientInfo={{
+              id: row.original.id,
+              age: row.original.age,
+              gender: row.original.gender,
+              phone: row.original.phone
+            }}
+          />
           <span className="font-semibold text-slate-900">{row.original.name}</span>
         </div>
       )

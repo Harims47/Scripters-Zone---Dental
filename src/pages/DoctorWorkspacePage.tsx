@@ -18,6 +18,7 @@ import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelec
 import { parseReasonForVisit } from '../constants/visitReasons'
 
 import { TreatmentPlanUI } from '../components/consultation/TreatmentPlanUI'
+import { PatientAvatar } from '../components/patients/PatientPhotoModal'
 import { HistoricalVisitDetails } from '../components/history/HistoricalVisitDetails'
 import { formatTeethLabel, parseTeeth } from '../lib/toothMetadata'
 import type { PrescriptionLineItem } from '../components/prescription/prescription-components'
@@ -124,7 +125,7 @@ const INSTRUCTION_OPTIONS = [
   'SOS (As needed)',
 ]
 
-export function calculatePrescriptionQuantity(
+function calculatePrescriptionQuantity(
   dosage: string | undefined,
   duration: string | undefined,
   instructions: string | undefined
@@ -1169,14 +1170,20 @@ export function DoctorWorkspacePage() {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-4 sm:gap-8 items-start">
-            {/* Left: Photo */}
-            <div className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 overflow-hidden rounded-md">
-              {patient.photoUrl ? (
-                <img src={patient.photoUrl} alt={patient.name} className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-2xl font-medium">{patient.name.charAt(0)}</span>
-              )}
-            </div>
+            {/* Left: Photo with Click-to-Enlarge Preview */}
+            <PatientAvatar
+              photoUrl={patient.photoUrl}
+              name={patient.name}
+              size="lg"
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-md"
+              fallbackClassName="w-20 h-20 sm:w-24 sm:h-24 rounded-md bg-slate-100 border border-slate-200 text-slate-400 font-medium text-2xl"
+              patientInfo={{
+                id: patient.id,
+                age: patient.age,
+                gender: patient.gender,
+                phone: patient.phone
+              }}
+            />
 
             {/* Right: Details (3 Columns) */}
             <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6 text-sm text-slate-700 min-w-0">

@@ -1484,7 +1484,8 @@ export async function getProcurementReportData(params: ProcurementFilterParams) 
   ]);
 
   const totalLabOrders = labRequestsInPeriod.length;
-  const totalLabExpenses = Math.round(labRequestsInPeriod.reduce((sum, lr) => sum + (lr.cost || 0), 0) * 100) / 100;
+  const labOrdersGoing = labRequestsInPeriod.filter(r => ['Order to Send', 'Sent', 'In Progress'].includes(r.status)).length;
+  const labOrdersCollected = labRequestsInPeriod.filter(r => ['Received', 'Delivered'].includes(r.status)).length;
 
   const totalBilledAmount = allBillsInPeriod.reduce((sum, b) => sum + b.amount, 0);
   const totalPaidAmount = allPaymentsInPeriod.reduce((sum, p) => sum + p.amount, 0);
@@ -1522,9 +1523,10 @@ export async function getProcurementReportData(params: ProcurementFilterParams) 
       totalOutstandingBalance,
       billStatusCounts,
       paymentMethodBreakdown,
-      // Dental Lab Procurement / Fabrication Expenses
+      // Dental Lab Orders Tracking
       totalLabOrders,
-      totalLabExpenses
+      labOrdersGoing,
+      labOrdersCollected
     },
     data: rows,
     bills: allBillsInPeriod.map(b => {
@@ -1779,7 +1781,6 @@ export async function getLabExportData(params: LabReportFilterParams) {
     orderDate: formatDateStr(r.createdAt),
     workType: r.shade ? `${r.workType} (Shade: ${r.shade})` : r.workType,
     teeth: r.toothNumbers ? `#${r.toothNumbers}` : 'General',
-    cost: `₹${(r.cost || 0).toLocaleString()}`,
     status: r.status,
     sentDate: formatDateStr(r.sentDate),
     deliveryExpected: formatDateStr(r.expectedDeliveryDate),

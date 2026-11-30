@@ -1,5 +1,6 @@
 import { Clock } from 'lucide-react'
 import { Badge } from '../ui/badge'
+import { PatientAvatar } from '../patients/PatientPhotoModal'
 
 export function PatientClinicalSummary({
   patientId,
@@ -22,11 +23,17 @@ export function PatientClinicalSummary({
     <div className="bg-white rounded-2xl border border-slate-100/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] p-5">
       <h3 className="font-semibold text-slate-900 text-sm uppercase tracking-wider mb-4">Patient Summary</h3>
       <div className="flex gap-4">
-        {photoUrl && (
-          <div className="shrink-0">
-            <img src={photoUrl} alt="Patient" className="w-16 h-16 rounded-full object-cover border-2 border-slate-100 shadow-sm" />
-          </div>
-        )}
+        <PatientAvatar
+          photoUrl={photoUrl}
+          name={name}
+          size="md"
+          className="w-16 h-16 rounded-full"
+          patientInfo={{
+            id: patientId,
+            age,
+            phone
+          }}
+        />
         <div className="flex-1 grid grid-cols-2 gap-y-4 gap-x-2 text-sm">
           <div>
             <div className="text-slate-500 font-medium mb-1">Patient Name</div>

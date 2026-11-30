@@ -17,8 +17,7 @@ import {
   Camera,
   Clock,
   Lock,
-  FlaskConical,
-  IndianRupee
+  FlaskConical
 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import {
@@ -268,7 +267,6 @@ export function TreatmentPlanUI({
   // Dental Labs State
   const [labs, setLabs] = useState<DentalLab[]>([]);
   const [selectedLabId, setSelectedLabId] = useState<string>('');
-  const [labPrice, setLabPrice] = useState<string>('');
 
   // Editing state for an existing planned item
   const [editingItem, setEditingItem] = useState<TreatmentPlanItem | null>(null);
@@ -365,16 +363,17 @@ export function TreatmentPlanUI({
               setNotes(itemToEdit.notes || '');
             }
 
-            if (itemToEdit.labRequests && itemToEdit.labRequests.length > 0) {
-              setSelectedLabId(itemToEdit.labRequests[0].labId || '');
-              setLabPrice(itemToEdit.labRequests[0].cost ? String(itemToEdit.labRequests[0].cost) : '');
-            } else {
-              setSelectedLabId('');
-      setLabPrice('');
-              setLabPrice('');
-            }
+            const linkedLabId = (itemToEdit.labRequests && itemToEdit.labRequests.length > 0)
+              ? (itemToEdit.labRequests[0].labId || itemToEdit.labRequests[0].lab?.id || '')
+              : '';
+            setSelectedLabId(linkedLabId);
 
             setSelectedTeeth(parseTeeth(itemToEdit));
+            const sittingsCount = itemToEdit.totalSittings !== undefined && itemToEdit.totalSittings !== null
+              ? itemToEdit.totalSittings
+              : (itemToEdit.sessions?.length || 1);
+            setPlannedSittings(sittingsCount);
+            setCustomSittingsInput(sittingsCount === 0 || sittingsCount > 3 ? String(sittingsCount) : '');
           }
         }
       } catch (err) {
@@ -408,54 +407,15 @@ export function TreatmentPlanUI({
     const rctNum = parseInt(updated.rct, 10) || 0;
     const crownNum = parseInt(updated.crown, 10) || 0;
     const scanNum = parseInt(updated.scan, 10) || 0;
-    const labNum = parseInt(labPrice, 10) || 0;
-    const total = xrayNum + rctNum + crownNum + scanNum + labNum;
+    const total = xrayNum + rctNum + crownNum + scanNum;
 
     if (!isFeeLocked) {
       setLocalTreatmentFee(String(total));
     }
   };
 
-  const handleLabPriceChange = (val: string) => {
-    const numericOnly = val.replace(/[^0-9]/g, '');
-    const prevLab = parseInt(labPrice, 10) || 0;
-    const newLab = parseInt(numericOnly, 10) || 0;
-    setLabPrice(numericOnly);
-
-    if (isFeeLocked) return;
-
-    if (isSpecialRctProcedure) {
-      const xrayNum = parseInt(rctBreakdown.xray, 10) || 0;
-      const rctNum = parseInt(rctBreakdown.rct, 10) || 0;
-      const crownNum = parseInt(rctBreakdown.crown, 10) || 0;
-      const scanNum = parseInt(rctBreakdown.scan, 10) || 0;
-      const total = xrayNum + rctNum + crownNum + scanNum + newLab;
-      setLocalTreatmentFee(String(total));
-    } else {
-      const currentFee = parseInt(localTreatmentFee, 10) || 0;
-      const baseFee = Math.max(0, currentFee - prevLab);
-      setLocalTreatmentFee(String(baseFee + newLab));
-    }
-  };
-
   const handleLabSelect = (newLabId: string) => {
     setSelectedLabId(newLabId);
-    if (!newLabId && labPrice) {
-      const prevLab = parseInt(labPrice, 10) || 0;
-      setLabPrice('');
-      if (!isFeeLocked && prevLab > 0) {
-        if (isSpecialRctProcedure) {
-          const xrayNum = parseInt(rctBreakdown.xray, 10) || 0;
-          const rctNum = parseInt(rctBreakdown.rct, 10) || 0;
-          const crownNum = parseInt(rctBreakdown.crown, 10) || 0;
-          const scanNum = parseInt(rctBreakdown.scan, 10) || 0;
-          setLocalTreatmentFee(String(xrayNum + rctNum + crownNum + scanNum));
-        } else {
-          const currentFee = parseInt(localTreatmentFee, 10) || 0;
-          setLocalTreatmentFee(String(Math.max(0, currentFee - prevLab)));
-        }
-      }
-    }
   };
 
   const rctBreakdownTotal = useMemo(() => {
@@ -530,8 +490,7 @@ export function TreatmentPlanUI({
     const labRequestPayload = selectedLabId
       ? {
         labId: selectedLabId,
-        workType: selectedBaseProcedure || 'Prosthetic',
-        cost: Number(labPrice) || 0
+        workType: selectedBaseProcedure || 'Prosthetic'
       }
       : undefined;
 
@@ -545,6 +504,7 @@ export function TreatmentPlanUI({
             toothNumbers: selectedTeeth.length > 0 ? selectedTeeth : null,
             notes: finalNotes || null,
             totalSittings: plannedSittings,
+            completedVisitId: currentVisitId || editingItem.completedVisitId || undefined,
             labRequest: labRequestPayload || null
           }
         );
@@ -569,6 +529,7 @@ export function TreatmentPlanUI({
             toothNumbers: selectedTeeth.length > 0 ? selectedTeeth : undefined,
             notes: finalNotes || undefined,
             totalSittings: plannedSittings,
+            completedVisitId: currentVisitId || undefined,
             labRequest: labRequestPayload
           }
         );
@@ -588,7 +549,6 @@ export function TreatmentPlanUI({
       setRctBreakdown({ xray: '', rct: '', crown: '', scan: '' });
       setIsBreakdownOpen(false);
       setSelectedLabId('');
-      setLabPrice('');
       setSelectedTeeth([]);
       setPlannedSittings(1);
       setCustomSittingsInput('');
@@ -625,13 +585,10 @@ export function TreatmentPlanUI({
       setNotes(item.notes || '');
     }
 
-    if (item.labRequests && item.labRequests.length > 0) {
-      setSelectedLabId(item.labRequests[0].labId || '');
-      setLabPrice(item.labRequests[0].cost ? String(item.labRequests[0].cost) : '');
-    } else {
-      setSelectedLabId('');
-      setLabPrice('');
-    }
+    const linkedLabId = (item.labRequests && item.labRequests.length > 0)
+      ? (item.labRequests[0].labId || item.labRequests[0].lab?.id || '')
+      : '';
+    setSelectedLabId(linkedLabId);
 
     setSelectedTeeth(parseTeeth(item));
     const sittingsCount = item.totalSittings !== undefined && item.totalSittings !== null ? item.totalSittings : (item.sessions?.length || 1);
@@ -649,7 +606,6 @@ export function TreatmentPlanUI({
     setRctBreakdown({ xray: '', rct: '', crown: '', scan: '' });
     setIsBreakdownOpen(false);
     setSelectedLabId('');
-    setLabPrice('');
     setSelectedTeeth([]);
     setPlannedSittings(1);
     setCustomSittingsInput('');
@@ -1308,36 +1264,19 @@ export function TreatmentPlanUI({
                     </span>
                   )}
                 </div>
-                <div className={selectedLabId ? "grid grid-cols-1 sm:grid-cols-2 gap-2" : ""}>
-                  <div>
-                    <select
-                      value={selectedLabId}
-                      onChange={(e) => handleLabSelect(e.target.value)}
-                      className="w-full h-8 text-xs bg-white rounded-lg border border-slate-200 px-2 font-medium text-slate-800 focus:border-teal-500 focus:ring-1 focus:ring-teal-500/20"
-                    >
-                      <option value="">-- No Lab Required --</option>
-                      {labs.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name} {l.contactPerson ? `(${l.contactPerson})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {selectedLabId && (
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-2 flex items-center pointer-events-none text-slate-400">
-                        <IndianRupee className="w-3.5 h-3.5 text-teal-600" />
-                      </div>
-                      <Input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="Lab Price (₹)"
-                        className="h-8 text-xs bg-white rounded-lg border border-teal-200 pl-6.5 font-semibold text-slate-800 focus:border-teal-500 focus:ring-1 focus:ring-teal-500/20"
-                        value={labPrice}
-                        onChange={(e) => handleLabPriceChange(e.target.value)}
-                      />
-                    </div>
-                  )}
+                <div>
+                  <select
+                    value={selectedLabId}
+                    onChange={(e) => handleLabSelect(e.target.value)}
+                    className="w-full h-8 text-xs bg-white rounded-lg border border-slate-200 px-2 font-medium text-slate-800 focus:border-teal-500 focus:ring-1 focus:ring-teal-500/20"
+                  >
+                    <option value="">-- No Lab Required --</option>
+                    {labs.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name} {l.contactPerson ? `(${l.contactPerson})` : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

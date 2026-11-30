@@ -117,6 +117,10 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
     return true
   })
 
+  const labOrdersGoing = s?.labOrdersGoing ?? labOrders.filter(o => o.status === 'Order to Send' || o.status === 'Sent' || o.status === 'In Progress').length
+  const labOrdersCollected = s?.labOrdersCollected ?? labOrders.filter(o => o.status === 'Received' || o.status === 'Delivered').length
+  const totalLabCount = s?.totalLabOrders ?? labOrders.length
+
   // Donut data for PO status breakdown
   const donutData = [
     { label: 'Draft', value: s?.draftPOs || 0, color: '#94a3b8' },
@@ -375,15 +379,6 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       )
     },
     {
-      header: () => <div className="text-right font-semibold text-slate-600">Doctor Lab Price (₹)</div>,
-      accessorKey: 'cost',
-      cell: ({ row }) => (
-        <div className="text-right font-mono font-bold text-emerald-700 text-xs">
-          ₹{(row.original.cost || 0).toLocaleString()}
-        </div>
-      )
-    },
-    {
       header: () => <div className="text-center font-semibold text-slate-600">Status</div>,
       accessorKey: 'status',
       cell: ({ row }) => {
@@ -471,12 +466,12 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
           trendLabel={`${s?.receivedPOs ?? 0} received`}
         />
         <KpiCard
-          title="Dental Lab Fabrication"
-          value={loading ? '...' : `₹${(s?.totalLabExpenses ?? 0).toLocaleString()}`}
+          title="Dental Lab Orders"
+          value={loading ? '...' : `${labOrdersCollected} Collected`}
           icon={FlaskConical}
           colorClass="text-purple-600"
           bgClass="bg-purple-100"
-          trendLabel={`${s?.totalLabOrders ?? 0} lab orders`}
+          trendLabel={`${labOrdersGoing} in progress / active (${totalLabCount} total)`}
         />
       </div>
 

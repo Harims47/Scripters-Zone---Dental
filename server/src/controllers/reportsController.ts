@@ -641,7 +641,6 @@ export const exportProcurementReport = async (req: Request, res: Response, next:
         { key: 'patientPhone', label: 'Phone' },
         { key: 'workType', label: 'Work Type & Shade' },
         { key: 'teeth', label: 'Teeth / FDI' },
-        { key: 'cost', label: 'Fabrication Cost' },
         { key: 'status', label: 'Status' },
         { key: 'sentDate', label: 'Sent Date' },
         { key: 'deliveryExpected', label: 'Expected Delivery' },

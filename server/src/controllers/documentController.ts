@@ -127,6 +127,7 @@ function extractTreatmentBreakdowns(items: any[]): any[] {
       name: baseName,
       category: item.catalogItem?.category || undefined,
       notes: cleanedNotes || undefined,
+      fee: item.fee ?? item.cost ?? (item.catalogItem?.price ?? undefined),
       breakdown: breakdowns.length > 0 ? breakdowns : undefined
     };
   });

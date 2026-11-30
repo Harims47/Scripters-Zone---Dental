@@ -423,13 +423,7 @@ export function syncDatabaseSchema(): Promise<void> {
     await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `deliveryPhone` VARCHAR(191) NULL', 'LabRequest.deliveryPhone');
     await safeExecute('ALTER TABLE `LabRequest` MODIFY COLUMN `sentDate` DATETIME(3) NULL', 'LabRequest.sentDate nullable');
 
-    // 8. Ensure master treatment catalogs (POST & CORE, RCT, etc.) are always synchronized in database
-    try {
-      const { syncMasterCatalogs } = await import('./services/catalogSyncService');
-      await syncMasterCatalogs();
-    } catch (err: any) {
-      console.warn('[Database Schema Sync] Master catalog sync notice:', err.message);
-    }
+    // LabRequest column migrations are complete.
   })();
 
   return schemaSyncPromise;

@@ -598,6 +598,7 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
     if (data.treatmentFee && data.treatmentFee > 0) {
       const hasDetailedTreatments = data.treatments && data.treatments.length > 0;
       if (hasDetailedTreatments && !data.isAudit) {
+        let totalRenderedTreatments = 0;
         data.treatments!.forEach((t) => {
           const hasSubBreakdowns = t.breakdown && t.breakdown.length > 0;
           doc.fillColor(rowIdx % 2 === 1 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, 26).fill();
@@ -607,6 +608,7 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
           const subTotal = hasSubBreakdowns
             ? t.breakdown!.reduce((acc, s) => acc + (s.amount || 0), 0)
             : (t.fee !== undefined ? t.fee : (data.treatmentFee || 0));
+          totalRenderedTreatments += subTotal;
           doc.font(PDF_THEME.fonts.bold).text(formatCurrency(subTotal).replace('₹', ''), margin + tableWidth - colW.amount - 10, rowY + 7, {
             width: colW.amount,
             align: 'right'
@@ -630,6 +632,20 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
             });
           }
         });
+
+        const remainingTreatmentFee = Math.round(((data.treatmentFee || 0) - totalRenderedTreatments) * 100) / 100;
+        if (remainingTreatmentFee > 0) {
+          doc.fillColor(rowIdx % 2 === 1 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, 26).fill();
+          doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textMuted);
+          doc.text(String(rowIdx++), margin + 10, rowY + 7, { width: colW.num });
+          doc.font(PDF_THEME.fonts.bold).fillColor(PDF_THEME.colors.textDark).text('Additional Procedures & Treatment Charges', margin + colW.num + 10, rowY + 7, { width: colW.desc });
+          doc.font(PDF_THEME.fonts.bold).text(formatCurrency(remainingTreatmentFee).replace('₹', ''), margin + tableWidth - colW.amount - 10, rowY + 7, {
+            width: colW.amount,
+            align: 'right'
+          });
+          doc.moveTo(margin, rowY + 26).lineTo(margin + tableWidth, rowY + 26).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+          rowY += 26;
+        }
       } else {
         doc.fillColor(rowIdx % 2 === 1 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, 30).fill();
         doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textMuted);
@@ -872,6 +888,7 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
     }
 
     // Treatments Lines
+    let renderedTreatmentFeeTotal = 0;
     if (data.treatments && data.treatments.length > 0) {
       for (const t of data.treatments) {
         const hasSubBreakdowns = t.breakdown && t.breakdown.length > 0;
@@ -884,6 +901,7 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
         const fee = hasSubBreakdowns
           ? t.breakdown!.reduce((acc, s) => acc + (s.amount || 0), 0)
           : (t.fee || (data.treatmentFee / Math.max(data.treatments.length, 1)));
+        renderedTreatmentFeeTotal += fee;
         doc.text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
         doc.font(PDF_THEME.fonts.bold).text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
         doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
@@ -902,6 +920,20 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
             currentY += 20;
           }
         }
+      }
+
+      // Check for any unallocated portion of treatmentFee so total always matches itemized sum
+      const remainingTreatmentFee = Math.round(((data.treatmentFee || 0) - renderedTreatmentFeeTotal) * 100) / 100;
+      if (remainingTreatmentFee > 0) {
+        doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
+        doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
+        doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
+        doc.font(PDF_THEME.fonts.bold).text('Additional Procedures & Treatment Charges', margin + colW.num + 4, currentY + 6, { width: colW.desc });
+        doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+        doc.text(formatCurrency(remainingTreatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+        doc.font(PDF_THEME.fonts.bold).text(formatCurrency(remainingTreatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
+        doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+        currentY += 22;
       }
     } else if (data.treatmentFee && data.treatmentFee > 0) {
       doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
