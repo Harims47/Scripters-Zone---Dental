@@ -423,7 +423,30 @@ export function syncDatabaseSchema(): Promise<void> {
     await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `deliveryPhone` VARCHAR(191) NULL', 'LabRequest.deliveryPhone');
     await safeExecute('ALTER TABLE `LabRequest` MODIFY COLUMN `sentDate` DATETIME(3) NULL', 'LabRequest.sentDate nullable');
 
-    // LabRequest column migrations are complete.
+    // 8. Ensure master treatment procedures (POST & CORE + RCT, etc.) exist in TreatmentCatalog
+    try {
+      const defaultCatalogs = (await import('./constants/masterCatalogs.json')).default;
+      for (const trt of defaultCatalogs.treatments) {
+        await prisma.treatmentCatalog.upsert({
+          where: { id: trt.id },
+          update: {
+            category: trt.category,
+            name: trt.name,
+            variant: trt.variant || null,
+            isActive: trt.isActive === undefined ? true : Boolean(trt.isActive),
+          },
+          create: {
+            id: trt.id,
+            category: trt.category,
+            name: trt.name,
+            variant: trt.variant || null,
+            isActive: trt.isActive === undefined ? true : Boolean(trt.isActive),
+          },
+        });
+      }
+    } catch (err: any) {
+      console.warn('[Database Schema Sync] Treatment catalog ensure notice:', err.message);
+    }
   })();
 
   return schemaSyncPromise;
