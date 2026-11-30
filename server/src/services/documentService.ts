@@ -56,6 +56,14 @@ export interface PrescriptionData {
   }[];
 }
 
+export interface ReceiptTreatmentItem {
+  name: string;
+  category?: string;
+  notes?: string;
+  fee?: number;
+  breakdown?: Array<{ label: string; amount: number }>;
+}
+
 export interface ReceiptData {
   clinicName?: string;
   clinicAddress?: string;
@@ -70,6 +78,8 @@ export interface ReceiptData {
   consultationFee: number;
   treatmentFee?: number;
   medicineCost: number;
+  treatments?: ReceiptTreatmentItem[];
+  isAudit?: boolean;
   totalAmount: number;
   amountPaid: number;
   priorPaid?: number;
@@ -120,6 +130,7 @@ export interface InvoiceData {
     category?: string;
     notes?: string;
     fee?: number;
+    breakdown?: Array<{ label: string; amount: number }>;
   }[];
   medicines?: {
     name: string;
@@ -585,16 +596,52 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
 
     // Row 2: Treatment / Procedure Fee (if any)
     if (data.treatmentFee && data.treatmentFee > 0) {
-      doc.fillColor(rowIdx % 2 === 1 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, 30).fill();
-      doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textMuted);
-      doc.text(String(rowIdx++), margin + 10, rowY + 9, { width: colW.num });
-      doc.font(PDF_THEME.fonts.bold).fillColor(PDF_THEME.colors.textDark).text('Dental Procedures & Treatments', margin + colW.num + 10, rowY + 9, { width: colW.desc });
-      doc.font(PDF_THEME.fonts.regular).text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + tableWidth - colW.amount - 10, rowY + 9, {
-        width: colW.amount,
-        align: 'right'
-      });
-      doc.moveTo(margin, rowY + 30).lineTo(margin + tableWidth, rowY + 30).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
-      rowY += 30;
+      const hasDetailedTreatments = data.treatments && data.treatments.length > 0;
+      if (hasDetailedTreatments && !data.isAudit) {
+        data.treatments!.forEach((t) => {
+          const hasSubBreakdowns = t.breakdown && t.breakdown.length > 0;
+          doc.fillColor(rowIdx % 2 === 1 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, 26).fill();
+          doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textMuted);
+          doc.text(String(rowIdx++), margin + 10, rowY + 7, { width: colW.num });
+          doc.font(PDF_THEME.fonts.bold).fillColor(PDF_THEME.colors.textDark).text(t.name, margin + colW.num + 10, rowY + 7, { width: colW.desc });
+          const subTotal = hasSubBreakdowns
+            ? t.breakdown!.reduce((acc, s) => acc + (s.amount || 0), 0)
+            : (t.fee !== undefined ? t.fee : (data.treatmentFee || 0));
+          doc.font(PDF_THEME.fonts.bold).text(formatCurrency(subTotal).replace('₹', ''), margin + tableWidth - colW.amount - 10, rowY + 7, {
+            width: colW.amount,
+            align: 'right'
+          });
+          doc.moveTo(margin, rowY + 26).lineTo(margin + tableWidth, rowY + 26).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+          rowY += 26;
+
+          // Itemized sub-breakdown rows
+          if (hasSubBreakdowns) {
+            t.breakdown!.forEach((sub) => {
+              doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, rowY, tableWidth, 22).fill();
+              doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted);
+              doc.text('↳', margin + colW.num + 10, rowY + 5, { width: 14 });
+              doc.font(PDF_THEME.fonts.regular).fillColor('#334155').text(sub.label, margin + colW.num + 24, rowY + 5, { width: colW.desc - 24 });
+              doc.font(PDF_THEME.fonts.regular).fillColor('#334155').text(formatCurrency(sub.amount).replace('₹', ''), margin + tableWidth - colW.amount - 10, rowY + 5, {
+                width: colW.amount,
+                align: 'right'
+              });
+              doc.moveTo(margin + 20, rowY + 22).lineTo(margin + tableWidth, rowY + 22).lineWidth(0.3).strokeColor('#e2e8f0').stroke();
+              rowY += 22;
+            });
+          }
+        });
+      } else {
+        doc.fillColor(rowIdx % 2 === 1 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, 30).fill();
+        doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textMuted);
+        doc.text(String(rowIdx++), margin + 10, rowY + 9, { width: colW.num });
+        doc.font(PDF_THEME.fonts.bold).fillColor(PDF_THEME.colors.textDark).text('Dental Procedures & Treatments', margin + colW.num + 10, rowY + 9, { width: colW.desc });
+        doc.font(PDF_THEME.fonts.regular).text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + tableWidth - colW.amount - 10, rowY + 9, {
+          width: colW.amount,
+          align: 'right'
+        });
+        doc.moveTo(margin, rowY + 30).lineTo(margin + tableWidth, rowY + 30).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+        rowY += 30;
+      }
     }
 
     // Row 3: Medicine Cost (if any)
@@ -827,19 +874,45 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
     // Treatments Lines
     if (data.treatments && data.treatments.length > 0) {
       for (const t of data.treatments) {
+        const hasSubBreakdowns = t.breakdown && t.breakdown.length > 0;
         doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
         doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
         doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
         const desc = t.notes ? `${t.name} (${t.notes})` : t.name;
         doc.font(PDF_THEME.fonts.bold).text(desc, margin + colW.num + 4, currentY + 6, { width: colW.desc });
         doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
-        const fee = t.fee || (data.treatmentFee / Math.max(data.treatments.length, 1));
+        const fee = hasSubBreakdowns
+          ? t.breakdown!.reduce((acc, s) => acc + (s.amount || 0), 0)
+          : (t.fee || (data.treatmentFee / Math.max(data.treatments.length, 1)));
         doc.text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
         doc.font(PDF_THEME.fonts.bold).text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
-
         doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
         currentY += 22;
+
+        if (hasSubBreakdowns) {
+          for (const sub of t.breakdown!) {
+            doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 20).fill();
+            doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted);
+            doc.text('↳', margin + colW.num + 4, currentY + 5, { width: 14 });
+            doc.font(PDF_THEME.fonts.regular).fillColor('#475569').text(sub.label, margin + colW.num + 18, currentY + 5, { width: colW.desc - 18 });
+            doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 5, { width: colW.qty, align: 'center' });
+            doc.text(formatCurrency(sub.amount).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 5, { width: colW.rate, align: 'right' });
+            doc.font(PDF_THEME.fonts.regular).text(formatCurrency(sub.amount).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 5, { width: colW.amount - 8, align: 'right' });
+            doc.moveTo(margin + 16, currentY + 20).lineTo(margin + tableWidth, currentY + 20).lineWidth(0.3).strokeColor('#e2e8f0').stroke();
+            currentY += 20;
+          }
+        }
       }
+    } else if (data.treatmentFee && data.treatmentFee > 0) {
+      doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
+      doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
+      doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
+      doc.font(PDF_THEME.fonts.bold).text('Dental Procedures & Treatments', margin + colW.num + 4, currentY + 6, { width: colW.desc });
+      doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+      doc.text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+      doc.font(PDF_THEME.fonts.bold).text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
+      doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+      currentY += 22;
     }
 
     // Medicine Lines

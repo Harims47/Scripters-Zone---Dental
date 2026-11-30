@@ -85,6 +85,83 @@ export async function buildPrescriptionPDFBuffer(visitId: string): Promise<{ pdf
   return { pdfBuffer, filename };
 }
 
+function extractTreatmentBreakdowns(items: any[]): any[] {
+  return (items || []).map((item: any) => {
+    const teethStr = item.toothNumbers ? ` (#${item.toothNumbers})` : (item.toothNumber ? ` (#${item.toothNumber})` : '');
+    const baseName = `${item.catalogItem?.name || 'Dental Procedure'}${teethStr}`;
+    
+    const breakdowns: Array<{ label: string; amount: number }> = [];
+    
+    // Parse [Breakdown: X-Ray: ₹200, RCT: ₹1500, Crown: ₹800, Scan: ₹0]
+    if (item.notes) {
+      const bdMatch = item.notes.match(/\[Breakdown:\s*X-Ray:\s*₹?(\d*),\s*RCT:\s*₹?(\d*),\s*Crown:\s*₹?(\d*),\s*Scan:\s*₹?(\d*)\]/i);
+      if (bdMatch) {
+        const xray = parseInt(bdMatch[1], 10) || 0;
+        const rct = parseInt(bdMatch[2], 10) || 0;
+        const crown = parseInt(bdMatch[3], 10) || 0;
+        const scan = parseInt(bdMatch[4], 10) || 0;
+        if (xray > 0) breakdowns.push({ label: 'X-Ray / Diagnostics', amount: xray });
+        if (rct > 0) breakdowns.push({ label: `${item.catalogItem?.name || 'RCT'} Procedure`, amount: rct });
+        if (crown > 0) {
+          breakdowns.push({ label: 'Crown / Cap', amount: crown });
+        }
+        if (scan > 0) breakdowns.push({ label: 'Dental Scan', amount: scan });
+      }
+    }
+
+    // Add Lab Request cost as a separate line if lab is linked and cost > 0
+    if (item.labRequests && item.labRequests.length > 0) {
+      item.labRequests.forEach((lr: any) => {
+        if (lr.cost && lr.cost > 0) {
+          breakdowns.push({
+            label: `Dental Lab (${lr.lab?.name || 'Fabrication'})`,
+            amount: lr.cost
+          });
+        }
+      });
+    }
+
+    const cleanedNotes = item.notes ? item.notes.replace(/\[Breakdown:[^\]]*\]/gi, '').trim() : '';
+
+    return {
+      name: baseName,
+      category: item.catalogItem?.category || undefined,
+      notes: cleanedNotes || undefined,
+      breakdown: breakdowns.length > 0 ? breakdowns : undefined
+    };
+  });
+}
+
+function resolveVisitTreatmentItems(visit: any): any[] {
+  if (visit.completedTreatmentItems && visit.completedTreatmentItems.length > 0) {
+    return visit.completedTreatmentItems;
+  }
+  if (
+    visit.treatmentSessions &&
+    visit.treatmentSessions.length > 0 &&
+    visit.treatmentSessions.some((s: any) => s.treatmentPlanItem)
+  ) {
+    return visit.treatmentSessions.map((s: any) => s.treatmentPlanItem).filter(Boolean);
+  }
+  if (visit.patient?.treatmentPlan?.items && visit.patient.treatmentPlan.items.length > 0) {
+    const allItems = visit.patient.treatmentPlan.items;
+    const visitLinked = allItems.filter((i: any) => i.completedVisitId === visit.id);
+    if (visitLinked.length > 0) {
+      return visitLinked;
+    }
+    const visitDateStr = new Date(visit.createdAt).toISOString().split('T')[0];
+    const sameDayItems = allItems.filter((i: any) => {
+      const itemDateStr = new Date(i.createdAt).toISOString().split('T')[0];
+      return itemDateStr === visitDateStr;
+    });
+    if (sameDayItems.length > 0) {
+      return sameDayItems;
+    }
+    return allItems;
+  }
+  return [];
+}
+
 export async function buildReceiptPDFBuffer(
   visitId: string,
   requestedPaymentId?: string,
@@ -94,13 +171,46 @@ export async function buildReceiptPDFBuffer(
   const visit = await prisma.visit.findUnique({
     where: { id: visitId },
     include: {
-      patient: true,
+      patient: {
+        include: {
+          treatmentPlan: {
+            include: {
+              items: {
+                include: {
+                  catalogItem: true,
+                  labRequests: {
+                    include: { lab: true }
+                  }
+                },
+                orderBy: { createdAt: 'desc' }
+              }
+            }
+          }
+        }
+      },
       payments: {
         orderBy: { createdAt: 'asc' }
       },
       consultation: true,
       completedTreatmentItems: {
-        include: { catalogItem: true }
+        include: {
+          catalogItem: true,
+          labRequests: {
+            include: { lab: true }
+          }
+        }
+      },
+      treatmentSessions: {
+        include: {
+          treatmentPlanItem: {
+            include: {
+              catalogItem: true,
+              labRequests: {
+                include: { lab: true }
+              }
+            }
+          }
+        }
       },
       dispensing: {
         include: {
@@ -210,6 +320,8 @@ export async function buildReceiptPDFBuffer(
   const branding = getClinicBranding();
   const receiptNo = payment.id ? `RCPT-${payment.id.substring(0, 8).toUpperCase()}` : 'RCPT-001';
 
+  const rawTreatmentItems = resolveVisitTreatmentItems(visit);
+
   const receiptData = {
     clinicName: branding.name,
     clinicAddress: branding.address,
@@ -239,6 +351,8 @@ export async function buildReceiptPDFBuffer(
     receivedBy,
     doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
     doctorRegNo: '1305',
+    treatments: isAudit ? undefined : extractTreatmentBreakdowns(rawTreatmentItems),
+    isAudit,
   };
 
   const pdfBuffer = await generateReceiptPDF(receiptData);
@@ -251,13 +365,46 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
   const visit = await prisma.visit.findUnique({
     where: { id: visitId },
     include: {
-      patient: true,
+      patient: {
+        include: {
+          treatmentPlan: {
+            include: {
+              items: {
+                include: {
+                  catalogItem: true,
+                  labRequests: {
+                    include: { lab: true }
+                  }
+                },
+                orderBy: { createdAt: 'desc' }
+              }
+            }
+          }
+        }
+      },
       consultation: true,
       payments: {
         orderBy: { createdAt: 'asc' }
       },
       completedTreatmentItems: {
-        include: { catalogItem: true }
+        include: {
+          catalogItem: true,
+          labRequests: {
+            include: { lab: true }
+          }
+        }
+      },
+      treatmentSessions: {
+        include: {
+          treatmentPlanItem: {
+            include: {
+              catalogItem: true,
+              labRequests: {
+                include: { lab: true }
+              }
+            }
+          }
+        }
       },
       dispensing: {
         include: {
@@ -310,11 +457,8 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
   const rawDue = totalAmount - paidTotal;
   const amountDue = (rawDue <= 0 || (visit.status === 'COMPLETED' && rawDue < 1)) ? 0 : rawDue;
 
-  const treatments = (visit.completedTreatmentItems || []).map((t: any) => ({
-    name: t.catalogItem?.name || 'Dental Procedure',
-    category: t.catalogItem?.category,
-    notes: t.notes || undefined,
-  }));
+  const rawTreatmentItems = resolveVisitTreatmentItems(visit);
+  const treatments = extractTreatmentBreakdowns(rawTreatmentItems);
 
   const payments = validPayments.map((p: any) => ({
     receiptNo: p.id ? `RCPT-${p.id.substring(0, 8).toUpperCase()}` : 'RCPT',

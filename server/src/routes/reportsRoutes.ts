@@ -20,6 +20,8 @@ import {
   exportInventoryMovementsReport,
   getProcurementReport,
   exportProcurementReport,
+  getLabReport,
+  exportLabReport,
   // Legacy aliases
   getClinicActivityReport,
   exportClinicActivityReport,
@@ -75,5 +77,9 @@ router.get('/inventory-movements/export', requireRole('Head Doctor'), exportInve
 // 9. Procurement & Purchase Orders
 router.get('/procurement', requireRole('Head Doctor'), getProcurementReport);
 router.get('/procurement/export', requireRole('Head Doctor'), exportProcurementReport);
+
+// 10. Dental Lab Orders & Fabrication Expenses
+router.get('/lab', requireRole('Head Doctor'), getLabReport);
+router.get('/lab/export', requireRole('Head Doctor'), exportLabReport);
 
 export default router;

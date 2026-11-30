@@ -16,7 +16,9 @@ import {
   getInventoryMovementsReportData,
   getInventoryMovementsExportData,
   getProcurementReportData,
-  getProcurementExportData
+  getProcurementExportData,
+  getLabReportData,
+  getLabExportData
 } from '../services/reportsService';
 import { parseDateRange, buildPrismaDateFilter } from '../utils/dateRangeHelper';
 import { generateCSV, generateXLSX, generatePDF, ExportColumn } from '../services/exportService';
@@ -629,6 +631,41 @@ export const exportProcurementReport = async (req: Request, res: Response, next:
         res.attachment('supplier_payments_report.pdf');
         return res.send(pdf);
       }
+    } else if (section === 'labOrders') {
+      const rows = await getLabExportData(req.query as any);
+
+      const columns: ExportColumn[] = [
+        { key: 'labName', label: 'Dental Lab' },
+        { key: 'orderDate', label: 'Order Date' },
+        { key: 'patientName', label: 'Patient Name' },
+        { key: 'patientPhone', label: 'Phone' },
+        { key: 'workType', label: 'Work Type & Shade' },
+        { key: 'teeth', label: 'Teeth / FDI' },
+        { key: 'cost', label: 'Fabrication Cost' },
+        { key: 'status', label: 'Status' },
+        { key: 'sentDate', label: 'Sent Date' },
+        { key: 'deliveryExpected', label: 'Expected Delivery' },
+        { key: 'receivedDate', label: 'Received Date' }
+      ];
+
+      const subtitle = `Total Lab Orders: ${rows.length}`;
+
+      if (format === 'csv') {
+        const csv = generateCSV(columns, rows);
+        res.header('Content-Type', 'text/csv');
+        res.attachment('dental_lab_orders_report.csv');
+        return res.send(csv);
+      } else if (format === 'xlsx') {
+        const xlsx = await generateXLSX(columns, rows, 'Dental Lab Orders');
+        res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.attachment('dental_lab_orders_report.xlsx');
+        return res.send(xlsx);
+      } else if (format === 'pdf') {
+        const pdf = await generatePDF(columns, rows, 'Dental Lab Orders & Fabrication Report', subtitle);
+        res.header('Content-Type', 'application/pdf');
+        res.attachment('dental_lab_orders_report.pdf');
+        return res.send(pdf);
+      }
     }
 
     const rows = await getProcurementExportData(req.query as any);
@@ -660,6 +697,62 @@ export const exportProcurementReport = async (req: Request, res: Response, next:
       const pdf = await generatePDF(columns, rows, 'Procurement & Purchase Orders Report', subtitle);
       res.header('Content-Type', 'application/pdf');
       res.attachment('procurement_report.pdf');
+      return res.send(pdf);
+    } else {
+      return res.status(400).json({ error: 'Invalid export format. Must be csv, xlsx, or pdf.' });
+    }
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * 10. LAB ORDERS & FABRICATION EXPENSES REPORT
+ */
+export const getLabReport = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await getLabReportData(req.query as any);
+    return res.json(data);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const exportLabReport = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const format = ((req.query.format as string) || 'csv').toLowerCase();
+    const rows = await getLabExportData(req.query as any);
+
+    const columns: ExportColumn[] = [
+      { key: 'labName', label: 'Dental Lab' },
+      { key: 'orderDate', label: 'Order Date' },
+      { key: 'patientName', label: 'Patient Name' },
+      { key: 'patientPhone', label: 'Phone' },
+      { key: 'workType', label: 'Work Type & Shade' },
+      { key: 'teeth', label: 'Teeth / FDI' },
+      { key: 'cost', label: 'Fabrication Cost' },
+      { key: 'status', label: 'Status' },
+      { key: 'sentDate', label: 'Sent Date' },
+      { key: 'deliveryExpected', label: 'Expected Delivery' },
+      { key: 'receivedDate', label: 'Received Date' }
+    ];
+
+    const subtitle = `Total Lab Orders: ${rows.length}`;
+
+    if (format === 'csv') {
+      const csv = generateCSV(columns, rows);
+      res.header('Content-Type', 'text/csv');
+      res.attachment('lab_orders_report.csv');
+      return res.send(csv);
+    } else if (format === 'xlsx') {
+      const xlsx = await generateXLSX(columns, rows, 'Lab Orders');
+      res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.attachment('lab_orders_report.xlsx');
+      return res.send(xlsx);
+    } else if (format === 'pdf') {
+      const pdf = await generatePDF(columns, rows, 'Dental Lab Orders & Fabrication Report', subtitle);
+      res.header('Content-Type', 'application/pdf');
+      res.attachment('lab_orders_report.pdf');
       return res.send(pdf);
     } else {
       return res.status(400).json({ error: 'Invalid export format. Must be csv, xlsx, or pdf.' });

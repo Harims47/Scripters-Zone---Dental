@@ -279,11 +279,57 @@ export interface ProcurementReportResponse {
       Paid: number;
     };
     paymentMethodBreakdown?: Record<string, number>;
+    totalLabOrders?: number;
+    totalLabExpenses?: number;
   };
   data: ProcurementReportItem[];
   bills?: ProcurementReportBillItem[];
   payments?: ProcurementReportPaymentItem[];
+  labOrders?: LabReportItem[];
   supplierSummary: SupplierProcurementSummary[];
+  pagination: {
+    currentPage: number;
+    pageSize: number;
+    totalRecords: number;
+    totalPages: number;
+  };
+}
+
+export interface LabReportItem {
+  id: string;
+  orderDate: string;
+  labId: string;
+  labName: string;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  workType: string;
+  toothNumbers: string;
+  shade?: string;
+  cost: number;
+  status: string;
+  sentDate?: string | null;
+  expectedDeliveryDate?: string | null;
+  receivedDate?: string | null;
+  instructions?: string | null;
+}
+
+export interface PartnerLabSummary {
+  labId: string;
+  labName: string;
+  totalOrders: number;
+  totalCost: number;
+}
+
+export interface LabReportResponse {
+  summary: {
+    totalLabOrders: number;
+    totalLabExpenses: number;
+    pendingOrders: number;
+    receivedOrders: number;
+    partnerLabsSummary: PartnerLabSummary[];
+  };
+  data: LabReportItem[];
   pagination: {
     currentPage: number;
     pageSize: number;

@@ -63,28 +63,30 @@ export function AppointmentsPage() {
         s.name?.toLowerCase() === currentUser.name?.toLowerCase() ||
         s.name?.toLowerCase() === currentUser.username?.toLowerCase()
     )
-    return match?.id || ''
+    return match?.id || currentUser.id || currentUser.name || currentUser.username || ''
   }, [currentUser, staff])
+
+  const defaultDoctorFilter = useMemo(() => {
+    if (isDutyDoctor) {
+      return myDoctorId || currentUser?.staffId || currentUser?.staff?.id || currentUser?.name || currentUser?.username || 'all-doctors'
+    }
+    return 'all-doctors'
+  }, [isDutyDoctor, myDoctorId, currentUser])
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [filterSource, setFilterSource] = useState<'all' | 'direct' | 'sitting'>('all')
   const [filterProcedure, setFilterProcedure] = useState('all-procedures')
-  const [filterDoctor, setFilterDoctor] = useState<string>(() => {
-    if (currentUser?.role === 'Duty Doctor') {
-      return currentUser.staffId || currentUser.staff?.id || 'all-doctors'
-    }
-    return 'all-doctors'
-  })
+  const [filterDoctor, setFilterDoctor] = useState<string>(defaultDoctorFilter)
   const [filterDate, setFilterDate] = useState('all-dates')
   const [catalogProcedures, setCatalogProcedures] = useState<string[]>([])
 
   // Auto-prefill doctor filter for Duty Doctor once resolved
   useEffect(() => {
-    if (isDutyDoctor && myDoctorId && filterDoctor === 'all-doctors') {
-      setFilterDoctor(myDoctorId)
+    if (isDutyDoctor && defaultDoctorFilter !== 'all-doctors' && filterDoctor === 'all-doctors') {
+      setFilterDoctor(defaultDoctorFilter)
     }
-  }, [isDutyDoctor, myDoctorId, filterDoctor])
+  }, [isDutyDoctor, defaultDoctorFilter, filterDoctor])
 
   const [data, setData] = useState<AppointmentRow[]>([])
   const [meta, setMeta] = useState<PaginationMeta>({ currentPage: 1, pageSize: 10, totalRecords: 0, totalPages: 0 })
@@ -296,26 +298,33 @@ export function AppointmentsPage() {
     {
       header: "Date & Time",
       accessorKey: "date",
-      cell: ({ row }) => (
-        <div>
-          <div className="text-slate-900 font-medium">{row.original.date}</div>
-          {row.original.time && row.original.time.trim() !== '' && row.original.time !== '-' && row.original.source !== 'CLINICAL_SITTING' && (
-            <div className="text-xs text-slate-500">{row.original.time}</div>
-          )}
-        </div>
-      )
+      cell: ({ row }) => {
+        const isSitting = row.original.source === 'CLINICAL_SITTING';
+        const cleanDate = (row.original.date || '').split('T')[0].split(' ')[0];
+        const displayTime = (!isSitting && row.original.time && row.original.time.trim() !== '' && row.original.time !== '-')
+          ? row.original.time
+          : null;
+        return (
+          <div>
+            <div className="text-slate-900 font-medium">{cleanDate}</div>
+            {displayTime && (
+              <div className="text-xs text-slate-500">{displayTime}</div>
+            )}
+          </div>
+        );
+      }
     },
     {
       header: "Doctor / Provider",
       accessorKey: "doctorId",
       cell: ({ row }) => {
-        const doc = (staff || []).find((d: any) => d.id === row.original.doctorId)
-        const name = (row.original.doctorName && row.original.doctorName !== 'Attending Doctor')
+        const doc = (staff || []).find((d: any) => d.id === row.original.doctorId);
+        const name = (row.original.doctorName && !['Attending Doctor', 'Assigned Doctor'].includes(row.original.doctorName))
           ? row.original.doctorName
-          : doc?.name || row.original.doctorName || 'Unassigned Doctor'
+          : doc?.name || row.original.doctorName || 'Unassigned Doctor';
         return (
           <span className="text-sm font-medium text-slate-700">{name}</span>
-        )
+        );
       }
     },
     {

@@ -228,11 +228,14 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
             });
           }
 
-          // If linked to an appointment, mark it Completed
+          // If linked to an appointment, mark it Completed and persist the doctor who completed it
           if (visit.appointmentId) {
             await tx.appointment.update({
               where: { id: visit.appointmentId },
-              data: { status: 'Completed' }
+              data: {
+                status: 'Completed',
+                ...(visit.doctorId && { providerId: visit.doctorId })
+              }
             }).catch(() => {});
           }
         }

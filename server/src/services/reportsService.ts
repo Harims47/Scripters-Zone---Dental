@@ -1449,7 +1449,7 @@ export async function getProcurementReportData(params: ProcurementFilterParams) 
   if (paymentDateFilter) paymentWhere.date = paymentDateFilter;
   if (params.supplierId && params.supplierId !== 'all') paymentWhere.bill = { supplierId: params.supplierId };
 
-  const [allBillsInPeriod, allPaymentsInPeriod, allUncancelledBills] = await Promise.all([
+  const [allBillsInPeriod, allPaymentsInPeriod, allUncancelledBills, labRequestsInPeriod] = await Promise.all([
     prisma.supplierBill.findMany({
       where: billWhere,
       include: { payments: true }
@@ -1465,8 +1465,26 @@ export async function getProcurementReportData(params: ProcurementFilterParams) 
         ...(params.supplierId && params.supplierId !== 'all' ? { supplierId: params.supplierId } : {})
       },
       include: { payments: true }
+    }),
+    // Lab requests and fabrication expenses in the period
+    prisma.labRequest.findMany({
+      where: {
+        treatmentPlanItemId: { not: null },
+        ...(dateFilter ? { createdAt: dateFilter } : {})
+      },
+      include: {
+        lab: true,
+        patient: { select: { id: true, name: true, phone: true } },
+        treatmentPlanItem: {
+          include: { catalogItem: { select: { id: true, name: true, category: true } } }
+        }
+      },
+      orderBy: { createdAt: 'desc' }
     })
   ]);
+
+  const totalLabOrders = labRequestsInPeriod.length;
+  const totalLabExpenses = Math.round(labRequestsInPeriod.reduce((sum, lr) => sum + (lr.cost || 0), 0) * 100) / 100;
 
   const totalBilledAmount = allBillsInPeriod.reduce((sum, b) => sum + b.amount, 0);
   const totalPaidAmount = allPaymentsInPeriod.reduce((sum, p) => sum + p.amount, 0);
@@ -1503,7 +1521,10 @@ export async function getProcurementReportData(params: ProcurementFilterParams) 
       totalPaidAmount: Math.round(totalPaidAmount * 100) / 100,
       totalOutstandingBalance,
       billStatusCounts,
-      paymentMethodBreakdown
+      paymentMethodBreakdown,
+      // Dental Lab Procurement / Fabrication Expenses
+      totalLabOrders,
+      totalLabExpenses
     },
     data: rows,
     bills: allBillsInPeriod.map(b => {
@@ -1529,6 +1550,24 @@ export async function getProcurementReportData(params: ProcurementFilterParams) 
       method: p.method,
       date: p.date.toISOString(),
       notes: p.notes
+    })),
+    labOrders: labRequestsInPeriod.map(r => ({
+      id: r.id,
+      orderDate: r.createdAt.toISOString(),
+      labId: r.labId,
+      labName: r.lab?.name || 'Unknown Lab',
+      patientId: r.patientId,
+      patientName: r.patient?.name || 'Unknown',
+      patientPhone: r.patient?.phone || '—',
+      workType: r.workType,
+      toothNumbers: r.toothNumbers ? `#${r.toothNumbers}` : 'General',
+      shade: r.shade || undefined,
+      cost: r.cost || 0,
+      status: r.status,
+      sentDate: r.sentDate ? r.sentDate.toISOString() : null,
+      expectedDeliveryDate: r.expectedDeliveryDate ? r.expectedDeliveryDate.toISOString() : null,
+      receivedDate: r.receivedDate ? r.receivedDate.toISOString() : null,
+      instructions: r.instructions || null
     })),
     supplierSummary: supplierSummaries,
     pagination: {
@@ -1568,4 +1607,182 @@ export async function getProcurementExportData(params: ProcurementFilterParams) 
       status: po.status
     };
   });
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 10. LAB ORDERS & FABRICATION EXPENSES REPORT
+// ══════════════════════════════════════════════════════════════════════════════
+
+export interface LabReportFilterParams {
+  startDate?: string;
+  endDate?: string;
+  labId?: string;
+  status?: string;
+  search?: string;
+  page?: string;
+  limit?: string;
+}
+
+export async function getLabReportData(params: LabReportFilterParams) {
+  const { startDate, endDate } = parseDateRange(params.startDate, params.endDate);
+  const dateFilter = buildPrismaDateFilter(startDate, endDate);
+
+  const where: any = {
+    treatmentPlanItemId: { not: null }
+  };
+
+  if (dateFilter) {
+    where.createdAt = dateFilter;
+  }
+
+  if (params.labId && params.labId !== 'all') {
+    where.labId = params.labId;
+  }
+
+  if (params.status && params.status !== 'all') {
+    if (params.status === 'pending') {
+      where.status = { not: 'Received' };
+    } else {
+      where.status = params.status;
+    }
+  }
+
+  if (params.search && params.search.trim()) {
+    const q = params.search.trim();
+    where.OR = [
+      { patient: { name: { contains: q } } },
+      { patient: { phone: { contains: q } } },
+      { workType: { contains: q } },
+      { toothNumbers: { contains: q } },
+      { shade: { contains: q } },
+      { instructions: { contains: q } },
+      { lab: { name: { contains: q } } }
+    ];
+  }
+
+  const page = Math.max(1, parseInt(params.page || '1', 10));
+  const limit = Math.min(100, Math.max(1, parseInt(params.limit || '10', 10)));
+  const skip = (page - 1) * limit;
+
+  const allMatching = await prisma.labRequest.findMany({
+    where,
+    include: {
+      lab: true
+    }
+  });
+
+  const totalLabOrders = allMatching.length;
+  const totalLabExpenses = Math.round(allMatching.reduce((sum, r) => sum + (r.cost || 0), 0) * 100) / 100;
+  const pendingOrders = allMatching.filter(r => r.status !== 'Received').length;
+  const receivedOrders = allMatching.filter(r => r.status === 'Received').length;
+
+  const labMap = new Map<string, { labId: string; labName: string; totalOrders: number; totalCost: number }>();
+  allMatching.forEach(r => {
+    const lId = r.labId;
+    const lName = r.lab?.name || 'Unknown Lab';
+    const entry = labMap.get(lId) || { labId: lId, labName: lName, totalOrders: 0, totalCost: 0 };
+    entry.totalOrders += 1;
+    entry.totalCost += (r.cost || 0);
+    labMap.set(lId, entry);
+  });
+  const partnerLabsSummary = Array.from(labMap.values()).map(l => ({
+    ...l,
+    totalCost: Math.round(l.totalCost * 100) / 100
+  })).sort((a, b) => b.totalCost - a.totalCost);
+
+  const totalRecords = totalLabOrders;
+  const totalPages = Math.ceil(totalRecords / limit) || 1;
+
+  const records = await prisma.labRequest.findMany({
+    where,
+    include: {
+      lab: true,
+      patient: { select: { id: true, name: true, phone: true, age: true, gender: true } },
+      treatmentPlanItem: {
+        include: { catalogItem: { select: { id: true, name: true, category: true } } }
+      }
+    },
+    orderBy: { createdAt: 'desc' },
+    skip,
+    take: limit
+  });
+
+  const rows = records.map(r => ({
+    id: r.id,
+    orderDate: r.createdAt.toISOString(),
+    labId: r.labId,
+    labName: r.lab?.name || 'Unknown Lab',
+    patientId: r.patientId,
+    patientName: r.patient?.name || 'Unknown',
+    patientPhone: r.patient?.phone || '—',
+    workType: r.workType,
+    toothNumbers: r.toothNumbers ? `#${r.toothNumbers}` : 'General',
+    shade: r.shade || undefined,
+    cost: r.cost || 0,
+    status: r.status,
+    sentDate: r.sentDate ? r.sentDate.toISOString() : null,
+    expectedDeliveryDate: r.expectedDeliveryDate ? r.expectedDeliveryDate.toISOString() : null,
+    receivedDate: r.receivedDate ? r.receivedDate.toISOString() : null,
+    instructions: r.instructions || null
+  }));
+
+  return {
+    summary: {
+      totalLabOrders,
+      totalLabExpenses,
+      pendingOrders,
+      receivedOrders,
+      partnerLabsSummary
+    },
+    data: rows,
+    pagination: {
+      currentPage: page,
+      pageSize: limit,
+      totalRecords,
+      totalPages
+    }
+  };
+}
+
+export async function getLabExportData(params: LabReportFilterParams) {
+  const { startDate, endDate } = parseDateRange(params.startDate, params.endDate);
+  const dateFilter = buildPrismaDateFilter(startDate, endDate);
+
+  const where: any = {
+    treatmentPlanItemId: { not: null }
+  };
+  if (dateFilter) where.createdAt = dateFilter;
+  if (params.labId && params.labId !== 'all') where.labId = params.labId;
+  if (params.status && params.status !== 'all') {
+    if (params.status === 'pending') {
+      where.status = { not: 'Received' };
+    } else {
+      where.status = params.status;
+    }
+  }
+
+  const records = await prisma.labRequest.findMany({
+    where,
+    include: {
+      lab: true,
+      patient: { select: { name: true, phone: true } }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  const formatDateStr = (d?: Date | null) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+
+  return records.map(r => ({
+    labName: r.lab?.name || 'Unknown Lab',
+    patientName: r.patient?.name || 'Unknown',
+    patientPhone: r.patient?.phone || '—',
+    orderDate: formatDateStr(r.createdAt),
+    workType: r.shade ? `${r.workType} (Shade: ${r.shade})` : r.workType,
+    teeth: r.toothNumbers ? `#${r.toothNumbers}` : 'General',
+    cost: `₹${(r.cost || 0).toLocaleString()}`,
+    status: r.status,
+    sentDate: formatDateStr(r.sentDate),
+    deliveryExpected: formatDateStr(r.expectedDeliveryDate),
+    receivedDate: formatDateStr(r.receivedDate)
+  }));
 }

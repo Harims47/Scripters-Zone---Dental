@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
-import { ShoppingBag, AlertCircle, FileText, CreditCard, DollarSign } from 'lucide-react'
+import { ShoppingBag, AlertCircle, FileText, CreditCard, DollarSign, FlaskConical, Building2 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { ReportChartCard, SvgDonutChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
@@ -9,7 +9,14 @@ import { Badge } from '../ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import toast from 'react-hot-toast'
-import type { ProcurementReportResponse, ProcurementReportItem, ProcurementReportBillItem, ProcurementReportPaymentItem, SupplierProcurementSummary } from '../../types/reports'
+import type {
+  ProcurementReportResponse,
+  ProcurementReportItem,
+  ProcurementReportBillItem,
+  ProcurementReportPaymentItem,
+  SupplierProcurementSummary,
+  LabReportItem
+} from '../../types/reports'
 import type { DateRangeState } from './ReportDateRange'
 
 interface ProcurementReportProps {
@@ -21,16 +28,21 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [activeTab, setActiveTab] = useState<'orders' | 'bills' | 'payments'>('orders')
+  const [activeTab, setActiveTab] = useState<'orders' | 'bills' | 'payments' | 'labOrders'>('orders')
   const [supplierFilter, setSupplierFilter] = useState('all')
+  const [labFilter, setLabFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
 
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([])
+  const [labs, setLabs] = useState<{ id: string; name: string }[]>([])
 
   useEffect(() => {
     api.get<any[]>('/api/suppliers')
       .then(res => setSuppliers(res.map(s => ({ id: s.id, name: s.name }))))
+      .catch(() => {})
+    api.get<any[]>('/api/lab')
+      .then(res => setLabs(res.map(l => ({ id: l.id, name: l.name }))))
       .catch(() => {})
   }, [])
 
@@ -63,15 +75,20 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }))
-  }, [supplierFilter, statusFilter, dateRange.startDate, dateRange.endDate, activeTab])
+  }, [supplierFilter, labFilter, statusFilter, dateRange.startDate, dateRange.endDate, activeTab])
 
   const handleExport = async (format: 'pdf' | 'xlsx' | 'csv') => {
     try {
       const params = new URLSearchParams()
       params.set('format', format)
       params.set('section', activeTab)
-      if (supplierFilter !== 'all') params.set('supplierId', supplierFilter)
-      if (statusFilter !== 'all') params.set('status', statusFilter)
+      if (activeTab === 'labOrders') {
+        if (labFilter !== 'all') params.set('labId', labFilter)
+        if (statusFilter !== 'all') params.set('status', statusFilter)
+      } else {
+        if (supplierFilter !== 'all') params.set('supplierId', supplierFilter)
+        if (statusFilter !== 'all') params.set('status', statusFilter)
+      }
       if (dateRange.startDate) params.set('startDate', dateRange.startDate)
       if (dateRange.endDate) params.set('endDate', dateRange.endDate)
 
@@ -87,8 +104,18 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
   const rows = data?.data || []
   const bills = data?.bills || []
   const payments = data?.payments || []
+  const labOrders = data?.labOrders || []
   const s = data?.summary
   const supplierRows = data?.supplierSummary || []
+
+  const filteredLabOrders = labOrders.filter(item => {
+    if (labFilter !== 'all' && item.labId !== labFilter) return false
+    if (statusFilter !== 'all') {
+      if (statusFilter === 'pending' && item.status === 'Received') return false
+      if (statusFilter !== 'pending' && item.status !== statusFilter) return false
+    }
+    return true
+  })
 
   // Donut data for PO status breakdown
   const donutData = [
@@ -292,6 +319,108 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
     }
   ]
 
+  const labColumns: ColumnDef<LabReportItem>[] = [
+    {
+      header: () => <div className="text-left font-semibold text-slate-600">Order Date</div>,
+      accessorKey: 'orderDate',
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-600">
+          {new Date(row.original.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+        </span>
+      )
+    },
+    {
+      header: () => <div className="text-left font-semibold text-slate-600">Patient</div>,
+      accessorKey: 'patientName',
+      cell: ({ row }) => (
+        <div>
+          <div className="font-bold text-xs text-slate-900">{row.original.patientName}</div>
+          <div className="font-mono text-[10px] text-slate-400">{row.original.patientPhone}</div>
+        </div>
+      )
+    },
+    {
+      header: () => <div className="text-left font-semibold text-slate-600">Dental Lab</div>,
+      accessorKey: 'labName',
+      cell: ({ row }) => (
+        <div className="flex items-center gap-1.5 font-medium text-slate-800 text-xs">
+          <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span>{row.original.labName}</span>
+        </div>
+      )
+    },
+    {
+      header: () => <div className="text-left font-semibold text-slate-600">Work Type / Procedure</div>,
+      accessorKey: 'workType',
+      cell: ({ row }) => (
+        <div className="text-xs">
+          <span className="font-semibold text-slate-800">{row.original.workType}</span>
+          {row.original.shade && (
+            <span className="ml-1 text-[11px] font-mono text-amber-700 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
+              Shade: {row.original.shade}
+            </span>
+          )}
+        </div>
+      )
+    },
+    {
+      header: () => <div className="text-center font-semibold text-slate-600">Teeth / FDI</div>,
+      accessorKey: 'toothNumbers',
+      cell: ({ row }) => (
+        <div className="text-center">
+          <span className="font-mono text-xs bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+            {row.original.toothNumbers}
+          </span>
+        </div>
+      )
+    },
+    {
+      header: () => <div className="text-right font-semibold text-slate-600">Doctor Lab Price (₹)</div>,
+      accessorKey: 'cost',
+      cell: ({ row }) => (
+        <div className="text-right font-mono font-bold text-emerald-700 text-xs">
+          ₹{(row.original.cost || 0).toLocaleString()}
+        </div>
+      )
+    },
+    {
+      header: () => <div className="text-center font-semibold text-slate-600">Status</div>,
+      accessorKey: 'status',
+      cell: ({ row }) => {
+        const st = row.original.status
+        let badge = <Badge variant="outline">{st}</Badge>
+        if (st === 'Received' || st === 'Delivered') {
+          badge = <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Delivered</Badge>
+        } else if (st === 'In Progress' || st === 'Sent') {
+          badge = <Badge className="bg-blue-100 text-blue-800 border-blue-200">At Lab</Badge>
+        } else if (st === 'Order to Send') {
+          badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Order to Send</Badge>
+        } else if (st === 'Cancelled') {
+          badge = <Badge className="bg-rose-100 text-rose-800 border-rose-200">Cancelled</Badge>
+        }
+        return <div className="text-center">{badge}</div>
+      }
+    },
+    {
+      header: () => <div className="text-center font-semibold text-slate-600">Sent Date</div>,
+      accessorKey: 'sentDate',
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-500">
+          {row.original.sentDate ? new Date(row.original.sentDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+        </span>
+      )
+    },
+    {
+      header: () => <div className="text-center font-semibold text-slate-600">Received Date</div>,
+      accessorKey: 'receivedDate',
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-500">
+          {row.original.receivedDate ? new Date(row.original.receivedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+        </span>
+      )
+    }
+  ]
+
   if (error) {
     return (
       <div className="p-8 text-center bg-white rounded-2xl border border-rose-100 flex flex-col items-center">
@@ -308,7 +437,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
   return (
     <div className="space-y-6">
       {/* Financial & Procurement KPI Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <KpiCard
           title="Total Billed (Invoices)"
           value={loading ? '...' : `₹${(s?.totalBilledAmount ?? 0).toLocaleString()}`}
@@ -340,6 +469,14 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
           colorClass="text-teal-600"
           bgClass="bg-teal-100"
           trendLabel={`${s?.receivedPOs ?? 0} received`}
+        />
+        <KpiCard
+          title="Dental Lab Fabrication"
+          value={loading ? '...' : `₹${(s?.totalLabExpenses ?? 0).toLocaleString()}`}
+          icon={FlaskConical}
+          colorClass="text-purple-600"
+          bgClass="bg-purple-100"
+          trendLabel={`${s?.totalLabOrders ?? 0} lab orders`}
         />
       </div>
 
@@ -383,6 +520,12 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
             >
               Supplier Payments ({payments.length})
             </button>
+            <button
+              onClick={() => setActiveTab('labOrders')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'labOrders' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Dental Lab Orders ({s?.totalLabOrders ?? labOrders.length})
+            </button>
           </div>
         </div>
 
@@ -397,32 +540,64 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
           }}
           filterSlot={
             <div className="flex flex-wrap items-center gap-2">
-              <Select value={supplierFilter} onValueChange={setSupplierFilter}>
-                <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
-                  <SelectValue placeholder="All Suppliers" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Suppliers</SelectItem>
-                  {suppliers.map(s => (
-                    <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {activeTab === 'labOrders' ? (
+                <>
+                  <Select value={labFilter} onValueChange={setLabFilter}>
+                    <SelectTrigger className="h-9 w-[180px] bg-slate-50/50 border-slate-200 text-xs font-medium">
+                      <SelectValue placeholder="All Partner Labs" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Partner Labs</SelectItem>
+                      {labs.map(l => (
+                        <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
 
-              {activeTab === 'orders' && (
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
-                    <SelectValue placeholder="All Statuses" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Statuses</SelectItem>
-                    <SelectItem value="Draft">Draft</SelectItem>
-                    <SelectItem value="Ordered">Ordered</SelectItem>
-                    <SelectItem value="Partially Received">Partially Received</SelectItem>
-                    <SelectItem value="Received">Received</SelectItem>
-                    <SelectItem value="Cancelled">Cancelled</SelectItem>
-                  </SelectContent>
-                </Select>
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
+                      <SelectValue placeholder="All Statuses" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Statuses</SelectItem>
+                      <SelectItem value="pending">Pending Delivery</SelectItem>
+                      <SelectItem value="Received">Delivered</SelectItem>
+                      <SelectItem value="Order to Send">Order to Send</SelectItem>
+                      <SelectItem value="Sent">Sent to Lab</SelectItem>
+                      <SelectItem value="In Progress">At Lab</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
+              ) : (
+                <>
+                  <Select value={supplierFilter} onValueChange={setSupplierFilter}>
+                    <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
+                      <SelectValue placeholder="All Suppliers" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Suppliers</SelectItem>
+                      {suppliers.map(s => (
+                        <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  {activeTab === 'orders' && (
+                    <Select value={statusFilter} onValueChange={setStatusFilter}>
+                      <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
+                        <SelectValue placeholder="All Statuses" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Statuses</SelectItem>
+                        <SelectItem value="Draft">Draft</SelectItem>
+                        <SelectItem value="Ordered">Ordered</SelectItem>
+                        <SelectItem value="Partially Received">Partially Received</SelectItem>
+                        <SelectItem value="Received">Received</SelectItem>
+                        <SelectItem value="Cancelled">Cancelled</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                </>
               )}
             </div>
           }
@@ -477,6 +652,20 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
                 <DataTableEmpty
                   title="No supplier payments found"
                   description="No disbursements made to suppliers for the selected period."
+                />
+              }
+            />
+          )}
+
+          {activeTab === 'labOrders' && (
+            <DataTable
+              columns={labColumns}
+              data={filteredLabOrders}
+              loading={loading}
+              emptyState={
+                <DataTableEmpty
+                  title="No dental lab orders found"
+                  description="No outsourced lab requests recorded for the selected period."
                 />
               }
             />

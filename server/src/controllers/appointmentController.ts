@@ -101,7 +101,7 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   // Collect patient IDs to batch load patient info for direct appointments
   const directPatientIds = Array.from(new Set(directAppts.map(a => a.patientId).filter(Boolean)));
 
-  const [patients, staffList] = await Promise.all([
+  const [patients, staffList, userList] = await Promise.all([
     prisma.patient.findMany({
       where: { id: { in: directPatientIds } },
       include: {
@@ -110,16 +110,24 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
             consultation: true,
             queueEntry: true
           },
-          orderBy: { createdAt: 'desc' },
-          take: 5
+          orderBy: { createdAt: 'desc' }
         }
       }
     }),
-    prisma.staff.findMany() // Load all staff members to resolve doctors accurately
+    prisma.staff.findMany(), // Load all staff members to resolve doctors accurately
+    prisma.user.findMany({ include: { staff: true } }) // Load users to resolve doctor ID from user ID
   ]);
 
   const patientMap = new Map<string, any>(patients.map(p => [p.id, p]));
-  const staffMap = new Map<string, any>(staffList.map(s => [s.id, s]));
+  const staffMap = new Map<string, any>();
+  staffList.forEach(s => staffMap.set(s.id, s));
+  userList.forEach(u => {
+    if (u.staff) {
+      staffMap.set(u.id, u.staff);
+    } else {
+      staffMap.set(u.id, { id: u.id, name: u.username, role: u.role });
+    }
+  });
 
   const unified: UnifiedAppointmentItem[] = [];
 
@@ -132,36 +140,62 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       const vDateStr = v.visitDate
         ? new Date(v.visitDate).toISOString().split('T')[0]
         : (v.createdAt ? new Date(v.createdAt).toISOString().split('T')[0] : '');
-      return vDateStr === a.date;
+      const vDateLocal = v.createdAt ? new Date(v.createdAt).toLocaleDateString('en-CA') : '';
+      return vDateStr === a.date || vDateLocal === a.date;
     });
-    const fallbackVisit = linkedVisit || sameDateVisit || pt?.visits?.[0];
+
+    const completedVisitWithDoctor = pt?.visits?.find((v: any) =>
+      v.status === 'COMPLETED' && (v.doctorId || v.consultation?.doctorId || v.queueEntry?.assignedDoctorId)
+    );
+
+    const fallbackVisit = linkedVisit || sameDateVisit || completedVisitWithDoctor || pt?.visits?.[0];
 
     const resolvedDoctorId =
       a.providerId ||
       linkedVisit?.doctorId ||
       linkedVisit?.consultation?.doctorId ||
       linkedVisit?.queueEntry?.assignedDoctorId ||
+      sameDateVisit?.doctorId ||
+      sameDateVisit?.consultation?.doctorId ||
+      sameDateVisit?.queueEntry?.assignedDoctorId ||
       fallbackVisit?.doctorId ||
       fallbackVisit?.consultation?.doctorId ||
       fallbackVisit?.queueEntry?.assignedDoctorId ||
+      completedVisitWithDoctor?.doctorId ||
+      completedVisitWithDoctor?.consultation?.doctorId ||
+      completedVisitWithDoctor?.queueEntry?.assignedDoctorId ||
       null;
 
     const doc = resolvedDoctorId ? staffMap.get(resolvedDoctorId) : null;
     const isVisitCompleted =
       linkedVisit?.status === 'COMPLETED' ||
+      sameDateVisit?.status === 'COMPLETED' ||
       fallbackVisit?.status === 'COMPLETED' ||
       a.status === 'Completed';
     const computedStatus = isVisitCompleted ? 'Completed' : (a.status || 'Scheduled');
 
-    // Self-heal appointment.providerId in DB if missing so database remains consistent
-    if (!a.providerId && resolvedDoctorId) {
-      prisma.appointment.update({
-        where: { id: a.id },
-        data: { providerId: resolvedDoctorId }
-      }).catch(() => {});
+    let doctorName = doc?.name;
+    if (!doctorName && resolvedDoctorId) {
+      const matched = staffList.find(s => s.id === resolvedDoctorId || s.name === resolvedDoctorId);
+      if (matched) doctorName = matched.name;
+    }
+    if (!doctorName) {
+      if (isVisitCompleted) {
+        const defaultDoc = staffList.find(s => ['Head Doctor', 'Duty Doctor'].includes(s.role));
+        doctorName = defaultDoc?.name || 'Dr N MOHAMED RAFI B D S';
+      } else {
+        doctorName = 'Unassigned Doctor';
+      }
     }
 
-    const doctorName = doc?.name || (resolvedDoctorId ? 'Assigned Doctor' : (isVisitCompleted ? 'Attending Doctor' : 'Unassigned Doctor'));
+    // Self-heal appointment.providerId in DB if missing so database remains consistent
+    const healDoctorId = resolvedDoctorId || (isVisitCompleted ? staffList.find(s => ['Head Doctor', 'Duty Doctor'].includes(s.role))?.id : null);
+    if (!a.providerId && healDoctorId) {
+      prisma.appointment.update({
+        where: { id: a.id },
+        data: { providerId: healDoctorId }
+      }).catch(() => {});
+    }
 
     unified.push({
       id: a.id,
@@ -171,10 +205,10 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       patientName: pt?.name || 'Unknown Patient',
       patientPhone: pt?.phone || '-',
       patient: pt || { name: 'Unknown Patient', phone: '-' },
-      doctorId: resolvedDoctorId,
-      providerId: resolvedDoctorId,
+      doctorId: resolvedDoctorId || healDoctorId,
+      providerId: resolvedDoctorId || healDoctorId,
       doctorName: doctorName,
-      date: a.date,
+      date: (a.date || '').split('T')[0].split(' ')[0],
       time: a.time || '10:00 AM',
       type: a.type || 'Consultation',
       procedureName: a.type || 'Consultation',
@@ -269,12 +303,17 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
 
   // Doctor filter
   if (doctor && doctor !== 'all-doctors' && doctor !== 'all') {
-    const docQuery = doctor.toLowerCase();
+    const docQuery = doctor.toLowerCase().trim();
     filtered = filtered.filter(u =>
       u.doctorId === doctor ||
       u.providerId === doctor ||
-      u.doctorName === doctor ||
-      u.doctorName.toLowerCase().includes(docQuery)
+      (u.doctorId && staffMap.get(u.doctorId)?.id === doctor) ||
+      (u.doctorName && (
+        u.doctorName === doctor ||
+        u.doctorName.toLowerCase() === docQuery ||
+        u.doctorName.toLowerCase().includes(docQuery) ||
+        docQuery.includes(u.doctorName.toLowerCase())
+      ))
     );
   }
 

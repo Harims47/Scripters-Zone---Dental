@@ -119,7 +119,7 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
       const visit = await tx.visit.create({
         data: {
           patientId: appointment.patientId,
-          doctorId: null,
+          doctorId: appointment.providerId || null,
           appointmentId: appointment.id,
           reasonForVisit,
           status: 'WAITING',
@@ -127,7 +127,7 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
           queueEntry: {
             create: {
               patientId: appointment.patientId,
-              assignedDoctorId: null,
+              assignedDoctorId: appointment.providerId || null,
               position,
               status: 'Waiting',
               priority: false,

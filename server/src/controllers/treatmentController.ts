@@ -567,6 +567,7 @@ export const updateTreatmentPlanItem = async (
         const effectiveTeeth = updateData.toothNumbers !== undefined ? updateData.toothNumbers : item.toothNumbers;
         const effectiveWorkType = (labRequest.workType || catalogItem?.name || 'Prosthetic').trim();
 
+        const parsedCost = labRequest.cost !== undefined ? parseFloat(labRequest.cost) : undefined;
         if (existingLabReq) {
           await prisma.labRequest.update({
             where: { id: existingLabReq.id },
@@ -574,6 +575,7 @@ export const updateTreatmentPlanItem = async (
               labId: labRequest.labId,
               workType: effectiveWorkType,
               toothNumbers: effectiveTeeth,
+              ...(parsedCost !== undefined && !isNaN(parsedCost) && { cost: parsedCost }),
               ...(labRequest.shade !== undefined && {
                 shade: labRequest.shade ? String(labRequest.shade).trim() : null
               }),
@@ -599,7 +601,7 @@ export const updateTreatmentPlanItem = async (
               sentDate: null,
               expectedDeliveryDate: labRequest.expectedDeliveryDate ? new Date(labRequest.expectedDeliveryDate) : null,
               instructions: labRequest.instructions ? String(labRequest.instructions).trim() : null,
-              cost: 0,
+              cost: parsedCost !== undefined && !isNaN(parsedCost) ? parsedCost : 0,
               status: 'Order to Send'
             }
           });
