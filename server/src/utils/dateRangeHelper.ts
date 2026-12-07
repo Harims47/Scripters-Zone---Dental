@@ -23,24 +23,22 @@ export function parseDateRange(startDateStr?: string, endDateStr?: string): Pars
   let endDate: Date | undefined;
 
   if (startDateStr) {
-    const s = new Date(startDateStr);
-    if (!isNaN(s.getTime())) {
-      // If it's pure YYYY-MM-DD, normalize to start of day
-      if (startDateStr.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(startDateStr)) {
-        s.setHours(0, 0, 0, 0);
-      }
-      startDate = s;
+    if (startDateStr.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(startDateStr)) {
+      const [y, m, d] = startDateStr.split('-').map(Number);
+      startDate = new Date(y, m - 1, d, 0, 0, 0, 0);
+    } else {
+      const s = new Date(startDateStr);
+      if (!isNaN(s.getTime())) startDate = s;
     }
   }
 
   if (endDateStr) {
-    const e = new Date(endDateStr);
-    if (!isNaN(e.getTime())) {
-      // If it's pure YYYY-MM-DD, normalize to end of day
-      if (endDateStr.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(endDateStr)) {
-        e.setHours(23, 59, 59, 999);
-      }
-      endDate = e;
+    if (endDateStr.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(endDateStr)) {
+      const [y, m, d] = endDateStr.split('-').map(Number);
+      endDate = new Date(y, m - 1, d, 23, 59, 59, 999);
+    } else {
+      const e = new Date(endDateStr);
+      if (!isNaN(e.getTime())) endDate = e;
     }
   }
 
@@ -73,7 +71,7 @@ export function getDateArrayBetween(startDate: Date, endDate: Date): string[] {
   end.setHours(23, 59, 59, 999);
 
   while (curr <= end) {
-    dates.push(curr.toISOString().split('T')[0]);
+    dates.push(curr.toLocaleDateString('en-CA'));
     curr.setDate(curr.getDate() + 1);
   }
   return dates;

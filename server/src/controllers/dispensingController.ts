@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
 
 export const getPendingDispensing = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -115,11 +116,13 @@ export const completeDispensing = async (req: Request, res: Response, next: Next
       medicineCost = Math.round(medicineCost * 100) / 100;
 
       // Create Dispensing Records
+      const backdateTs = getEffectiveVisitTimestamp(visit);
       const dispensing = await tx.dispensing.create({
         data: {
           visitId,
           prescriptionId,
           status: 'Completed',
+          ...(backdateTs ? { createdAt: backdateTs } : {}),
           items: {
             create: items.map((i: any) => ({
               medicineId: i.medicineId,

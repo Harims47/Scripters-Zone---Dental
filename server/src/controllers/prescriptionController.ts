@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
 
 export const upsertPrescription = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -47,12 +48,14 @@ export const upsertPrescription = async (req: Request, res: Response, next: Next
 
       } else {
         // Create new
+        const backdateTs = getEffectiveVisitTimestamp(visit);
         const newPrescription = await tx.prescription.create({
           data: {
             visitId,
             doctorId,
             notes: notes || '',
-            status: 'Draft'
+            status: 'Draft',
+            ...(backdateTs ? { createdAt: backdateTs } : {})
           }
         });
         prescriptionId = newPrescription.id;

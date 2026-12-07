@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
 
 export const getPayments = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -175,7 +176,9 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
         }
       }
 
-      // Create Payment
+      // Create Payment (inherit visit date for backdated visits so revenue reports match clinical day)
+      const backdateTs = getEffectiveVisitTimestamp(visit);
+      const paymentDate = backdateTs || new Date();
       const payment = await tx.payment.create({
         data: {
           visitId: visit.id,
@@ -184,7 +187,8 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
           method,
           notes: notes ? notes.trim() : undefined,
           status: 'Completed',
-          date: new Date().toISOString()
+          date: paymentDate.toISOString(),
+          ...(backdateTs ? { createdAt: backdateTs } : {})
         }
       });
 

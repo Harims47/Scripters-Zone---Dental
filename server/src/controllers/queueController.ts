@@ -1,17 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { getPendingTreatmentsForPatients } from './treatmentController';
+import { getDayQueryBounds } from '../utils/visitDateHelper';
 
 export const getQueue = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
+    const dateParam = typeof req.query.date === 'string' ? req.query.date : undefined;
+    const { start: startOfDay, end: endOfDay } = getDayQueryBounds(dateParam);
 
     const queue = await prisma.queueEntry.findMany({
       where: {
-        createdAt: { gte: startOfDay, lte: endOfDay }
+        OR: [
+          { createdAt: { gte: startOfDay, lte: endOfDay } },
+          { visit: { visitDate: { gte: startOfDay, lte: endOfDay } } }
+        ]
       },
       orderBy: { position: 'asc' },
       include: { visit: { include: { patient: true } } }
@@ -153,14 +155,15 @@ export const exportQueue = async (req: Request, res: Response, next: NextFunctio
     const search = req.query.search as string;
     const format = req.query.format as string;
     const visitType = req.query.visitType as string;
+    const dateParam = typeof req.query.date === 'string' ? req.query.date : undefined;
 
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date();
-    endOfDay.setHours(23, 59, 59, 999);
+    const { start: startOfDay, end: endOfDay } = getDayQueryBounds(dateParam);
 
     const whereClause: any = {
-      createdAt: { gte: startOfDay, lte: endOfDay }
+      OR: [
+        { createdAt: { gte: startOfDay, lte: endOfDay } },
+        { visit: { visitDate: { gte: startOfDay, lte: endOfDay } } }
+      ]
     };
 
     // If logged in as Doctor, only export patients assigned to this doctor (matching Queue UI)
@@ -292,26 +295,29 @@ export const assignDoctor = async (req: Request, res: Response, next: NextFuncti
         throw new Error('Patient is not eligible for assignment');
       }
 
-      const startOfDay = new Date();
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date();
-      endOfDay.setHours(23, 59, 59, 999);
+      const { start: todayStart, end: todayEnd } = getDayQueryBounds();
+      const entryTime = queueEntry.visit?.visitDate
+        ? new Date(queueEntry.visit.visitDate)
+        : new Date(queueEntry.createdAt);
+      const isTodayEntry = entryTime >= todayStart && entryTime <= todayEnd;
 
-      // Check if doctor is available today
-      const activePatient = await tx.queueEntry.findFirst({
-        where: {
-          assignedDoctorId: doctorId,
-          status: { in: ['In Progress', 'With Doctor'] },
-          createdAt: { gte: startOfDay, lte: endOfDay },
-          visit: {
-            status: { notIn: ['COMPLETED', 'CANCELLED'] }
-          },
-          id: { not: id }
+      // Only enforce live "occupied" check for Today's active queue, not backdated records
+      if (isTodayEntry) {
+        const activePatient = await tx.queueEntry.findFirst({
+          where: {
+            assignedDoctorId: doctorId,
+            status: { in: ['In Progress', 'With Doctor'] },
+            createdAt: { gte: todayStart, lte: todayEnd },
+            visit: {
+              status: { notIn: ['COMPLETED', 'CANCELLED'] }
+            },
+            id: { not: id }
+          }
+        });
+
+        if (activePatient) {
+          throw { status: 409, message: `${doctorName} is no longer available. Please choose another available doctor.` };
         }
-      });
-
-      if (activePatient) {
-        throw { status: 409, message: `${doctorName} is no longer available. Please choose another available doctor.` };
       }
 
       // Update both Visit and QueueEntry

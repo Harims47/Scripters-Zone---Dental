@@ -95,7 +95,9 @@ export function PatientsPage() {
     email: '',
     preferredCommunicationChannel: 'AUTO' as 'AUTO' | 'WHATSAPP' | 'SMS' | 'EMAIL'
   });
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const [visitDoctor, setVisitDoctor] = useState('');
+  const [visitDate, setVisitDate] = useState(todayStr);
   const [activeVisitWarning, setActiveVisitWarning] = useState(false);
   const [visitReason, setVisitReason] = useState('');
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -244,6 +246,7 @@ export function PatientsPage() {
   const handleOpenStartVisit = (patient: Patient) => {
     setSelectedPatient(patient);
     setVisitDoctor('');
+    setVisitDate(todayStr);
     setActiveVisitWarning(hasActiveVisit(patient.id));
     setDrawerMode('startVisit');
     setDrawerOpen(true);
@@ -253,8 +256,18 @@ export function PatientsPage() {
     if (!selectedPatient || !visitDoctor || isStartingVisit) return;
     setIsStartingVisit(true);
     try {
-      await startVisit(selectedPatient.id, visitDoctor, false, visitReason);
-      toast.success(`Visit started for ${selectedPatient.name}.`);
+      await startVisit(
+        selectedPatient.id,
+        visitDoctor,
+        false,
+        visitReason,
+        visitDate < todayStr ? visitDate : undefined
+      );
+      toast.success(
+        visitDate < todayStr
+          ? `Visit started for ${selectedPatient.name} on ${visitDate}.`
+          : `Visit started for ${selectedPatient.name}.`
+      );
       setDrawerOpen(false);
     } catch (err: any) {
       if (err.response?.status === 409) {
@@ -758,12 +771,22 @@ export function PatientsPage() {
                         </div>
 
                         <div className="space-y-2">
-                          <label className="text-sm font-semibold text-slate-700">Appointment Reference (Optional)</label>
+                          <label className="text-sm font-semibold text-slate-700">Visit Date</label>
                           <div className="relative">
                             <Calendar className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                            <Input placeholder="Walk-in (No appointment)" disabled className="bg-slate-50 pl-9" />
+                            <Input
+                              type="date"
+                              max={todayStr}
+                              value={visitDate}
+                              onChange={e => setVisitDate(e.target.value || todayStr)}
+                              className="bg-white pl-9"
+                            />
                           </div>
-                          <p className="text-[11px] text-slate-500">Only walk-ins are supported in this demo phase.</p>
+                          {visitDate < todayStr && (
+                            <p className="text-[11px] text-amber-700 font-medium">
+                              Backdated visit: recorded under {visitDate} without mixing with Today&apos;s queue or revenue.
+                            </p>
+                          )}
                         </div>
                       </div>
                     </DrawerSection>

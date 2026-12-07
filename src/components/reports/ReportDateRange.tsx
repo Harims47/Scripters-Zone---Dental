@@ -24,11 +24,7 @@ export function computeDatesForPreset(preset: DatePreset, customStart: string, c
 
   if (preset === 'custom') {
     if (customStart && customEnd) {
-      const s = new Date(customStart)
-      s.setHours(0, 0, 0, 0)
-      const e = new Date(customEnd)
-      e.setHours(23, 59, 59, 999)
-      return { startDate: s.toISOString(), endDate: e.toISOString() }
+      return { startDate: customStart, endDate: customEnd }
     }
     return { startDate: undefined, endDate: undefined }
   }
@@ -73,7 +69,7 @@ export function computeDatesForPreset(preset: DatePreset, customStart: string, c
       break
   }
 
-  return { startDate: start.toISOString(), endDate: end.toISOString() }
+  return { startDate: start.toLocaleDateString('en-CA'), endDate: end.toLocaleDateString('en-CA') }
 }
 
 export function ReportDateRange({ value, onChange }: ReportDateRangeProps) {

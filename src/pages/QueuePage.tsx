@@ -1,10 +1,11 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, PlayCircle, Users, Tag, Edit2, Lock } from 'lucide-react'
+import { Search, PlayCircle, Users, Tag, Edit2, Lock, Calendar } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import { DataTableToolbar } from '../components/data-table/data-table-toolbar'
 import { DataTableEmpty } from '../components/data-table/data-table'
 import type { ColumnDef } from '@tanstack/react-table'
+import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../components/ui/dialog'
@@ -42,6 +43,13 @@ export function QueuePage() {
   const { queue, patients, visits, consultations, appointments, updateVisit, refreshClinicOperations } = useClinicContext()
   const { currentUser } = useAuth()
   const canManageClinical = currentUser ? canAccessRoute(currentUser.role, '/doctor') : false
+  const todayStr = new Date().toLocaleDateString('en-CA')
+  const yesterdayDate = new Date()
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1)
+  const yesterdayStr = yesterdayDate.toLocaleDateString('en-CA')
+
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr)
+  const [datedQueue, setDatedQueue] = useState<any[]>([])
   const [search, setSearch] = useState('')
   const [visitTypeFilter, setVisitTypeFilter] = useState<'all' | 'Walk-in' | 'Appointment'>('all')
   const [discountModalRow, setDiscountModalRow] = useState<QueueRow | null>(null)
@@ -50,18 +58,35 @@ export function QueuePage() {
   
   const navigate = useNavigate()
 
+  const fetchDatedQueue = useCallback(async (dateVal: string) => {
+    try {
+      const res = await api.get<any>(`/api/queue?date=${encodeURIComponent(dateVal)}`)
+      setDatedQueue(Array.isArray(res) ? res : res?.data || [])
+    } catch (e) {
+      console.error('Failed to fetch dated queue:', e)
+    }
+  }, [])
+
   // Real-time queue sync on QueuePage
   useEffect(() => {
     refreshClinicOperations();
+    if (selectedDate !== todayStr) {
+      fetchDatedQueue(selectedDate);
+    }
     const timer = setInterval(() => {
       refreshClinicOperations();
+      if (selectedDate !== todayStr) {
+        fetchDatedQueue(selectedDate);
+      }
     }, 2500);
     return () => clearInterval(timer);
-  }, [refreshClinicOperations]);
+  }, [refreshClinicOperations, selectedDate, todayStr, fetchDatedQueue]);
+
+  const activeQueueList = selectedDate === todayStr ? queue : datedQueue;
 
   // Map Canonical Context Data to UI view model
   const queueRows: QueueRow[] = useMemo(() => {
-    return queue.map(q => {
+    return activeQueueList.map(q => {
       const v = visits.find(visit => visit.id === q.visitId)
       const p = patients.find(pt => pt.id === q.patientId) || 
                 (q as any).visit?.patient || 
@@ -96,7 +121,7 @@ export function QueuePage() {
         pendingTreatments: (q as any).pendingTreatments || []
       }
     })
-  }, [queue, patients, visits, appointments])
+  }, [activeQueueList, patients, visits, appointments])
 
   const handleApplyDiscount = async (discount: number, reason: string) => {
     if (!discountModalRow) return;
@@ -147,6 +172,7 @@ export function QueuePage() {
   const exportQueue = (format: 'pdf' | 'xlsx' | 'csv') => {
     const query = new URLSearchParams({
       format,
+      ...(selectedDate !== todayStr ? { date: selectedDate } : {}),
       ...(search ? { search } : {}),
       ...(visitTypeFilter !== 'all' ? { visitType: visitTypeFilter } : {})
     }).toString();
@@ -356,8 +382,56 @@ export function QueuePage() {
     <div className="space-y-6 pb-8 w-full min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Queue</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Real-time consultation and clinical treatment queue</p>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Queue</h1>
+            {selectedDate !== todayStr && (
+              <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-xs font-semibold">
+                Viewing: {selectedDate === yesterdayStr ? 'Yesterday' : selectedDate}
+              </Badge>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {selectedDate === todayStr
+              ? 'Real-time consultation and clinical treatment queue'
+              : `Consultation and clinical queue for ${selectedDate}`}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-start bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold w-full sm:w-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => setSelectedDate(yesterdayStr)}
+            className={`flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg transition-all text-center ${
+              selectedDate === yesterdayStr
+                ? 'bg-white text-amber-700 shadow-xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Yesterday
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedDate(todayStr)}
+            className={`flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg transition-all text-center ${
+              selectedDate === todayStr
+                ? 'bg-white text-teal-700 shadow-xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Today
+          </button>
+          <div className="relative flex items-center ml-1 border-l border-slate-200 pl-1">
+            <Calendar className="w-3.5 h-3.5 text-slate-500 ml-1.5 pointer-events-none absolute" />
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDate(e.target.value);
+              }}
+              className="pl-7 pr-2 py-1 bg-transparent text-slate-700 font-medium text-xs focus:outline-none cursor-pointer w-28 sm:w-auto"
+              title="Choose queue date"
+            />
+          </div>
         </div>
       </div>
 

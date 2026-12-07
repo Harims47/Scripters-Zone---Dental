@@ -497,6 +497,38 @@ export function DentalImagingSection({
                           Tooth {t}
                         </SelectItem>
                       ))}
+                      <div className="px-2 py-1 text-[10px] font-bold text-indigo-500 uppercase tracking-wider border-t border-slate-100 mt-1 pt-1.5">
+                        Primary Upper Right (55 - 51)
+                      </div>
+                      {ALL_FDI_TEETH.slice(32, 37).map((t) => (
+                        <SelectItem key={t} value={String(t)}>
+                          Tooth {t} (Primary)
+                        </SelectItem>
+                      ))}
+                      <div className="px-2 py-1 text-[10px] font-bold text-indigo-500 uppercase tracking-wider">
+                        Primary Upper Left (61 - 65)
+                      </div>
+                      {ALL_FDI_TEETH.slice(37, 42).map((t) => (
+                        <SelectItem key={t} value={String(t)}>
+                          Tooth {t} (Primary)
+                        </SelectItem>
+                      ))}
+                      <div className="px-2 py-1 text-[10px] font-bold text-indigo-500 uppercase tracking-wider">
+                        Primary Lower Right (85 - 81)
+                      </div>
+                      {ALL_FDI_TEETH.slice(42, 47).map((t) => (
+                        <SelectItem key={t} value={String(t)}>
+                          Tooth {t} (Primary)
+                        </SelectItem>
+                      ))}
+                      <div className="px-2 py-1 text-[10px] font-bold text-indigo-500 uppercase tracking-wider">
+                        Primary Lower Left (71 - 75)
+                      </div>
+                      {ALL_FDI_TEETH.slice(47, 52).map((t) => (
+                        <SelectItem key={t} value={String(t)}>
+                          Tooth {t} (Primary)
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

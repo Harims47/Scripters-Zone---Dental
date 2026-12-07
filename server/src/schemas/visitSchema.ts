@@ -5,13 +5,15 @@ export const startWalkInVisitSchema = z.object({
     patientId: z.string().min(1, 'Invalid patient ID'),
     doctorId: z.string().optional(),
     isUrgent: z.boolean().optional(),
-    reasonForVisit: z.string().optional()
+    reasonForVisit: z.string().optional(),
+    visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid visitDate format (YYYY-MM-DD)').optional()
   })
 });
 
 export const checkInAppointmentSchema = z.object({
   body: z.object({
-    appointmentId: z.string().min(1, 'Invalid appointment ID')
+    appointmentId: z.string().min(1, 'Invalid appointment ID'),
+    visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid visitDate format (YYYY-MM-DD)').optional()
   })
 });
 

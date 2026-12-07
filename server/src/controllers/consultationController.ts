@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
 
 export const getConsultationByVisitId = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -59,6 +60,7 @@ export const createConsultation = async (req: Request, res: Response, next: Next
         ? treatmentFee
         : (visit.treatmentFee || 0);
 
+      const backdateTs = getEffectiveVisitTimestamp(visit);
       const consultation = await tx.consultation.create({
         data: {
           visitId,
@@ -69,7 +71,8 @@ export const createConsultation = async (req: Request, res: Response, next: Next
           treatmentFee: finalTreatmentFee,
           consultationWaiverReason: consultationWaiverReason || null,
           treatmentWaiverReason: treatmentWaiverReason || null,
-          status: 'In Progress'
+          status: 'In Progress',
+          ...(backdateTs ? { createdAt: backdateTs } : {})
         }
       });
 

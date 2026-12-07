@@ -164,7 +164,8 @@ export function TreatmentPlanUI({
   initialView,
   targetItemId,
   targetSessionId,
-  isFeeLocked = false
+  isFeeLocked = false,
+  patientAge
 }: {
   patientId: string;
   currentVisitId?: string;
@@ -179,6 +180,7 @@ export function TreatmentPlanUI({
   targetItemId?: string | null;
   targetSessionId?: string | null;
   isFeeLocked?: boolean;
+  patientAge?: number;
 }) {
   const [plan, setPlan] = useState<TreatmentPlan | null>(null);
   const [catalog, setCatalog] = useState<TreatmentCatalog[]>([]);
@@ -925,6 +927,7 @@ export function TreatmentPlanUI({
               onToggleTooth={handleToggleTooth}
               plannedTeeth={plannedTeeth}
               completedTeeth={completedTeeth}
+              patientAge={patientAge}
             />
           </div>
 

@@ -32,16 +32,16 @@ const MySwal = withReactContent(Swal);
 
 function isVisitOnDate(v: any, targetDate: string): boolean {
   if (!v || !targetDate) return false;
-  if (v.createdAt) {
-    const d = new Date(v.createdAt);
+  if (v.visitDate) {
+    const d = new Date(v.visitDate);
     if (!isNaN(d.getTime())) {
       const iso = d.toISOString().split('T')[0];
       const local = d.toLocaleDateString('en-CA');
-      if (iso === targetDate || local === targetDate) return true;
+      return iso === targetDate || local === targetDate;
     }
   }
-  if (v.visitDate) {
-    const d = new Date(v.visitDate);
+  if (v.createdAt) {
+    const d = new Date(v.createdAt);
     if (!isNaN(d.getTime())) {
       const iso = d.toISOString().split('T')[0];
       const local = d.toLocaleDateString('en-CA');
@@ -62,10 +62,14 @@ export function ReceptionDeskPage() {
   const [awaitingCheckInSearch, setAwaitingCheckInSearch] = useState('');
 
   // Selected Queue Date (defaults to today)
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayDate = new Date();
+  const todayStr = todayDate.toLocaleDateString('en-CA');
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterdayStr = yesterdayDate.toLocaleDateString('en-CA');
   const tomorrowDate = new Date();
   tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrowStr = tomorrowDate.toISOString().split('T')[0];
+  const tomorrowStr = tomorrowDate.toLocaleDateString('en-CA');
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [search, setSearch] = useState('');
@@ -453,6 +457,8 @@ export function ReceptionDeskPage() {
         const isTransferred = v.reasonForVisit?.startsWith('[Transferred') || (v.status as any) === 'TRANSFERRED';
         const oldQueueEntry = queueByVisitId.get(v.id);
 
+        const effectiveQueueEntry = oldQueueEntry || (v as any).queueEntry || null;
+
         const isDoctorHandled = v.paymentOwner === 'DOCTOR';
         const visitPayments = payments.filter(pay => pay.visitId === v.id);
         const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
@@ -481,12 +487,12 @@ export function ReceptionDeskPage() {
         else if (v.status === 'WITH_DOCTOR' || (v.status as any) === 'IN_PROGRESS') stage = 'With Doctor';
         else if (v.status === 'WAITING') stage = 'Waiting';
 
-        const tokenDisplay = oldQueueEntry?.position || (v as any).queueEntry?.position || `${idx + 1}`;
-        const arrivalDisplay = oldQueueEntry?.arrivalTime || (v as any).queueEntry?.arrivalTime ||
+        const tokenDisplay = effectiveQueueEntry?.position || `${idx + 1}`;
+        const arrivalDisplay = effectiveQueueEntry?.arrivalTime ||
           (v.createdAt ? new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-');
 
         return {
-          id: v.id,
+          id: effectiveQueueEntry?.id || v.id,
           visitId: v.id,
           patientId: p?.id || v.patientId,
           patientName: p?.name || (v as any)?.patient?.name || (v as any)?.patientName || 'Unknown',
@@ -500,7 +506,7 @@ export function ReceptionDeskPage() {
           rawStatus: isTransferred ? 'Transferred' : v.status,
           arrivalTime: arrivalDisplay,
           rawVisit: v,
-          rawQueue: oldQueueEntry || (v as any).queueEntry || null,
+          rawQueue: effectiveQueueEntry,
         };
       });
 
@@ -548,16 +554,16 @@ export function ReceptionDeskPage() {
     return data;
   }, [queue, visits, patients, doctors, staff, payments, search, stageFilter, visitTypeFilter, selectedDate, todayStr]);
 
-  // Scheduled appointments for today awaiting Check-In to receive a token
+  // Scheduled appointments for selected date (today or past date) awaiting Check-In to receive a token
   const todayPendingAppointments = useMemo(() => {
-    if (selectedDate !== todayStr) return [];
+    if (selectedDate > todayStr) return [];
     const linkedVisitApptIds = new Set(visits.map(v => v.appointmentId).filter(Boolean));
     return appointments
       .filter((a: any) => {
         const cleanDate = String(a.date || '').split('T')[0].split(' ')[0];
         return (
           a.source !== 'CLINICAL_SITTING' &&
-          cleanDate === todayStr &&
+          cleanDate === selectedDate &&
           a.status === 'Scheduled' &&
           !linkedVisitApptIds.has(a.id)
         );
@@ -579,7 +585,11 @@ export function ReceptionDeskPage() {
   const handleQuickCheckInAppointment = async (appt: any) => {
     try {
       setCheckingInApptId(appt.id);
-      const res = await confirmAppointmentArrival(appt.id, appt.type || appt.notes);
+      const res = await confirmAppointmentArrival(
+        appt.id,
+        appt.type || appt.notes,
+        selectedDate <= todayStr ? selectedDate : undefined
+      );
       if (res.success) {
         await refreshClinicOperations();
         toast.success(`${appt.patientName || 'Patient'} checked in and token issued!`);
@@ -983,9 +993,14 @@ export function ReceptionDeskPage() {
       };
 
       if (regType === 'walk-in') {
-        await startVisit(finalPatientId, undefined, false, regData.reasonForVisit || 'General Consultation');
+        const targetVisitDate = selectedDate <= todayStr ? selectedDate : undefined;
+        await startVisit(finalPatientId, undefined, false, regData.reasonForVisit || 'General Consultation', targetVisitDate);
         await refreshClinicOperations();
-        showSuccessModal('Registration Complete', isNewPatient ? "Patient registered and added to Waiting list" : "Walk-in added to Waiting list");
+        const dateSuffix = selectedDate < todayStr ? ` for ${selectedDate}` : '';
+        showSuccessModal(
+          'Registration Complete',
+          isNewPatient ? `Patient registered and added to Waiting list${dateSuffix}` : `Walk-in added to Waiting list${dateSuffix}`
+        );
         setIsRegisterOpen(false);
         resetRegistrationForm();
       } else {
@@ -1051,6 +1066,7 @@ export function ReceptionDeskPage() {
           }
         });
 
+        await refreshClinicOperations();
         setAssignQueueId(null);
         setConfirmAssignData(null);
       } else {
@@ -1321,7 +1337,7 @@ export function ReceptionDeskPage() {
                   ? 'bg-amber-100 text-amber-800 border-amber-200'
                   : 'bg-purple-100 text-purple-800 border-purple-200 animate-pulse'
                 }`}>
-                Viewing: {selectedDate === tomorrowStr ? 'Tomorrow' : selectedDate}
+                Viewing: {selectedDate === tomorrowStr ? 'Tomorrow' : selectedDate === yesterdayStr ? 'Yesterday' : selectedDate}
               </Badge>
             )}
           </div>
@@ -1329,7 +1345,7 @@ export function ReceptionDeskPage() {
             {selectedDate === todayStr
               ? "Register patients, manage today's visits, and complete reception tasks."
               : selectedDate < todayStr
-                ? `Reviewing clinic records, visits, and payments for ${selectedDate}.`
+                ? `Viewing & recording clinic visits and payments for ${selectedDate}.`
                 : `Reviewing scheduled queue and transferred patients for ${selectedDate}.`}
           </p>
         </div>
@@ -1338,6 +1354,16 @@ export function ReceptionDeskPage() {
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full md:w-auto shrink-0">
           {/* Quick Date Switcher */}
           <div className="flex items-center justify-between sm:justify-start bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold w-full sm:w-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setSelectedDate(yesterdayStr)}
+              className={`flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg transition-all text-center ${selectedDate === yesterdayStr
+                ? 'bg-white text-amber-700 shadow-xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
+            >
+              Yesterday
+            </button>
             <button
               type="button"
               onClick={() => setSelectedDate(todayStr)}
@@ -1569,7 +1595,7 @@ export function ReceptionDeskPage() {
                 </>
               }
               actionSlot={
-                selectedDate === todayStr ? (
+                selectedDate <= todayStr ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -1915,8 +1941,9 @@ export function ReceptionDeskPage() {
           <div className="space-y-3 py-4">
             {doctors.map(doc => {
               const avail = doctorAvailability[doc.id];
-              const isAvail = avail === 'Available';
-              const isLeave = avail === 'Leave';
+              const isBackdatedView = selectedDate < todayStr;
+              const isAvail = isBackdatedView ? true : avail === 'Available';
+              const isLeave = isBackdatedView ? false : avail === 'Leave';
 
               return (
                 <div key={doc.id} className={`flex items-center justify-between p-3 rounded-lg border transition-all ${isAvail ? 'border-emerald-200 bg-emerald-50' : isLeave ? 'border-slate-200 bg-slate-50 opacity-60' : 'border-red-200 bg-red-50 opacity-70'}`}>
@@ -2091,6 +2118,11 @@ export function ReceptionDeskPage() {
               <Users className="w-5 h-5 text-teal-600" />
               Register Patient
             </h2>
+            {selectedDate < todayStr && (
+              <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-xs font-semibold">
+                Backdate: {selectedDate}
+              </Badge>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto p-6">

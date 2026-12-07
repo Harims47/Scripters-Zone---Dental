@@ -39,7 +39,7 @@ type InventoryItem = Medicine
 
 export function InventoryPage() {
   const { currentUser } = useAuth()
-  const { refreshClinicOperations } = useClinicContext()
+  const { refreshClinicOperations, reloadInventory } = useClinicContext()
   const [searchParams] = useSearchParams()
   const initialTab = (searchParams.get('tab') as 'items' | 'orders' | 'suppliers' | 'categories') || 'items'
   const preselectedMedicineId = searchParams.get('createForMedicine') || undefined
@@ -256,6 +256,7 @@ export function InventoryPage() {
       }
       setDrawerOpen(false);
       fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType);
+      reloadInventory();
     } catch (e: any) {
       console.error(e);
       toast.error(e.response?.data?.error || e.message || 'Failed to save item');
@@ -273,6 +274,7 @@ export function InventoryPage() {
       setDeleteDialogOpen(false)
       setSelectedItem(null)
       fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType)
+      reloadInventory()
     } catch (e: any) {
       console.error(e)
       const errorMsg = e.response?.data?.error || e.message || 'Failed to delete item'
@@ -288,6 +290,7 @@ export function InventoryPage() {
       await api.patch(`/api/inventory/${item.id}/deactivate`)
       toast.success(`${item.name} has been deactivated`)
       fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType)
+      reloadInventory()
     } catch (e: any) {
       console.error(e)
       toast.error(e.response?.data?.error || e.message || 'Failed to deactivate item')
@@ -302,6 +305,7 @@ export function InventoryPage() {
       await api.patch(`/api/inventory/${item.id}/reactivate`)
       toast.success(`${item.name} has been reactivated`)
       fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType)
+      reloadInventory()
     } catch (e: any) {
       console.error(e)
       toast.error(e.response?.data?.error || e.message || 'Failed to reactivate item')
@@ -629,6 +633,7 @@ export function InventoryPage() {
           initialMedicineId={preselectedMedicineId}
           onGoodsReceived={() => {
             fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType)
+            reloadInventory()
             refreshClinicOperations()
           }}
         />
@@ -1035,6 +1040,7 @@ export function InventoryPage() {
           medicine={selectedItem}
           onSuccess={() => {
             fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType);
+            reloadInventory();
             setDrawerOpen(false);
           }}
         />

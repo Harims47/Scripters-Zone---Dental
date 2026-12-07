@@ -1,15 +1,18 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { getAnchorDateForDay, getDayQueryBounds, isPastDateStr } from '../utils/visitDateHelper';
 
-const checkActiveVisit = async (patientId: string) => {
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+const checkActiveVisit = async (patientId: string, dateStr?: string) => {
+  const { start, end } = getDayQueryBounds(dateStr);
 
   const activeVisit = await prisma.visit.findFirst({
     where: {
       patientId,
       status: { notIn: ['COMPLETED', 'CANCELLED'] },
-      createdAt: { gte: startOfDay }
+      OR: [
+        { visitDate: { gte: start, lte: end } },
+        { createdAt: { gte: start, lte: end } }
+      ]
     }
   });
   return activeVisit !== null;
@@ -17,7 +20,8 @@ const checkActiveVisit = async (patientId: string) => {
 
 export const startWalkInVisit = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { patientId, doctorId, isUrgent, reasonForVisit } = req.body;
+    const { patientId, doctorId, isUrgent, reasonForVisit, visitDate } = req.body;
+    const isBackdated = isPastDateStr(visitDate);
 
     // Validate relationships
     const patient = await prisma.patient.findUnique({ where: { id: patientId } });
@@ -28,20 +32,23 @@ export const startWalkInVisit = async (req: Request, res: Response, next: NextFu
       if (!doctor) return res.status(400).json({ error: 'Doctor does not exist' });
     }
 
-    // Validate duplicate active visit
-    const hasActive = await checkActiveVisit(patientId);
-    if (hasActive) return res.status(409).json({ error: 'This patient already has an active visit.' });
+    // Validate duplicate active visit on the target day
+    const hasActive = await checkActiveVisit(patientId, isBackdated ? visitDate : undefined);
+    if (hasActive) return res.status(409).json({ error: 'This patient already has an active visit on this date.' });
 
     // Atomic transaction
     const result = await prisma.$transaction(async (tx) => {
-      const startOfDay = new Date();
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date();
-      endOfDay.setHours(23, 59, 59, 999);
+      const { start: startOfDay, end: endOfDay } = getDayQueryBounds(isBackdated ? visitDate : undefined);
       const position = await tx.queueEntry.count({
-        where: { createdAt: { gte: startOfDay, lte: endOfDay } }
+        where: {
+          OR: [
+            { createdAt: { gte: startOfDay, lte: endOfDay } },
+            { visit: { visitDate: { gte: startOfDay, lte: endOfDay } } }
+          ]
+        }
       }) + 1;
-      const arrivalTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const eventTimestamp = isBackdated ? getAnchorDateForDay(visitDate, position) : new Date();
+      const arrivalTime = eventTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
       // Create Visit
       const visit = await tx.visit.create({
@@ -51,6 +58,7 @@ export const startWalkInVisit = async (req: Request, res: Response, next: NextFu
           status: 'WAITING',
           amountDue: 0,
           reasonForVisit,
+          ...(isBackdated ? { visitDate: eventTimestamp, createdAt: eventTimestamp } : { visitDate: eventTimestamp }),
           queueEntry: {
             create: {
               patientId,
@@ -58,7 +66,8 @@ export const startWalkInVisit = async (req: Request, res: Response, next: NextFu
               position,
               status: 'Waiting',
               priority: isUrgent || false,
-              arrivalTime
+              arrivalTime,
+              ...(isBackdated ? { createdAt: eventTimestamp } : {})
             }
           }
         },
@@ -76,7 +85,7 @@ export const startWalkInVisit = async (req: Request, res: Response, next: NextFu
 
 export const checkInAppointment = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { appointmentId } = req.body;
+    const { appointmentId, visitDate } = req.body;
 
     // Validate appointment
     const appointment = await prisma.appointment.findUnique({ where: { id: appointmentId } });
@@ -96,22 +105,28 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
       return res.status(409).json({ error: 'A visit has already been created for this appointment.' });
     }
 
-    // Check active visit for patient
-    const hasActive = await checkActiveVisit(appointment.patientId);
+    const effectiveDateStr = visitDate || appointment.date;
+    const isBackdated = isPastDateStr(effectiveDateStr);
+
+    // Check active visit for patient on the target date
+    const hasActive = await checkActiveVisit(appointment.patientId, isBackdated ? effectiveDateStr : undefined);
     if (hasActive) {
-      return res.status(409).json({ error: 'This patient already has an active visit.' });
+      return res.status(409).json({ error: 'This patient already has an active visit on this date.' });
     }
 
     // Atomic transaction
     const result = await prisma.$transaction(async (tx) => {
-      const startOfDay = new Date();
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date();
-      endOfDay.setHours(23, 59, 59, 999);
+      const { start: startOfDay, end: endOfDay } = getDayQueryBounds(isBackdated ? effectiveDateStr : undefined);
       const position = await tx.queueEntry.count({
-        where: { createdAt: { gte: startOfDay, lte: endOfDay } }
+        where: {
+          OR: [
+            { createdAt: { gte: startOfDay, lte: endOfDay } },
+            { visit: { visitDate: { gte: startOfDay, lte: endOfDay } } }
+          ]
+        }
       }) + 1;
-      const arrivalTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const eventTimestamp = isBackdated ? getAnchorDateForDay(effectiveDateStr, position) : new Date();
+      const arrivalTime = eventTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
       const reasonForVisit = req.body.reasonForVisit || appointment.type || appointment.notes || 'General Consultation';
 
@@ -124,6 +139,7 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
           reasonForVisit,
           status: 'WAITING',
           amountDue: 0,
+          ...(isBackdated ? { visitDate: eventTimestamp, createdAt: eventTimestamp } : { visitDate: eventTimestamp }),
           queueEntry: {
             create: {
               patientId: appointment.patientId,
@@ -131,7 +147,8 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
               position,
               status: 'Waiting',
               priority: false,
-              arrivalTime
+              arrivalTime,
+              ...(isBackdated ? { createdAt: eventTimestamp } : {})
             }
           }
         },
@@ -543,8 +560,9 @@ export const exportVisits = async (req: Request, res: Response, next: NextFuncti
 
     const visits = date
       ? rawVisits.filter(v => {
-          const vIso = v.createdAt ? new Date(v.createdAt).toISOString().split('T')[0] : '';
-          const vLocal = v.createdAt ? new Date(v.createdAt).toLocaleDateString('en-CA') : '';
+          const refDate = v.visitDate || v.createdAt;
+          const vIso = refDate ? new Date(refDate).toISOString().split('T')[0] : '';
+          const vLocal = refDate ? new Date(refDate).toLocaleDateString('en-CA') : '';
           const apptDate = v.appointment?.date;
           return vIso === date || vLocal === date || apptDate === date;
         })

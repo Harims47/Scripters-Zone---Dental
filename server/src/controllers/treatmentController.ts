@@ -1,12 +1,15 @@
 import { Request, Response, NextFunction } from "express";
 import { prisma } from "../db";
+import { getEffectiveVisitTimestamp } from "../utils/visitDateHelper";
 
-// Valid 32 permanent adult teeth in FDI notation (ISO 3950)
+// Valid FDI adult/permanent (11-48) and primary/pediatric (51-85) teeth in ISO 3950 notation
 export const VALID_FDI_NUMBERS = new Set([
-  // Maxillary / Upper: 18..11 (UR) and 21..28 (UL)
+  // Permanent: Upper 18..11, 21..28 | Lower 48..41, 31..38
   18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28,
-  // Mandibular / Lower: 48..41 (LR) and 31..38 (LL)
   48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38,
+  // Primary (Pediatric): Upper 55..51, 61..65 | Lower 85..81, 71..75
+  55, 54, 53, 52, 51, 61, 62, 63, 64, 65,
+  85, 84, 83, 82, 81, 71, 72, 73, 74, 75,
 ]);
 
 export const TREATMENT_PLAN_ITEM_INCLUDE = {
@@ -159,6 +162,12 @@ export const addTreatmentPlanItem = async (
     const targetStatus = status || "Planned";
     const isDirectCompleted = targetStatus === "Completed";
     const creatorDoctorId = (req.user as any)?.staffId || (req.user as any)?.id || null;
+    let completionTimestamp = new Date();
+    if (completedVisitId) {
+      const targetVisit = await prisma.visit.findUnique({ where: { id: completedVisitId } });
+      const backdateTs = getEffectiveVisitTimestamp(targetVisit);
+      if (backdateTs) completionTimestamp = backdateTs;
+    }
 
     // 2. Multi-tooth creation (Single procedure with multiple associated teeth)
     if (toothNumbers !== undefined && toothNumbers !== null) {
@@ -209,7 +218,7 @@ export const addTreatmentPlanItem = async (
             completedVisitId: isDirectCompleted
               ? completedVisitId || null
               : null,
-            completedAt: isDirectCompleted ? new Date() : null,
+            completedAt: isDirectCompleted ? completionTimestamp : null,
           },
         });
 
@@ -221,7 +230,7 @@ export const addTreatmentPlanItem = async (
               sittingNumber: s,
               stage: totalSittings === 1 ? "Primary Session" : `Sitting ${s}`,
               status: s === 1 && isDirectCompleted ? "Completed" : "Planned",
-              actualDate: s === 1 && isDirectCompleted ? new Date() : null,
+              actualDate: s === 1 && isDirectCompleted ? completionTimestamp : null,
               plannedDate: null,
               doctorId: creatorDoctorId,
               visitId:
@@ -300,7 +309,7 @@ export const addTreatmentPlanItem = async (
           totalSittings,
           status: targetStatus,
           completedVisitId: isDirectCompleted ? completedVisitId || null : null,
-          completedAt: isDirectCompleted ? new Date() : null,
+          completedAt: isDirectCompleted ? completionTimestamp : null,
         },
       });
 
@@ -312,7 +321,7 @@ export const addTreatmentPlanItem = async (
             sittingNumber: s,
             stage: totalSittings === 1 ? "Primary Session" : `Sitting ${s}`,
             status: s === 1 && isDirectCompleted ? "Completed" : "Planned",
-            actualDate: s === 1 && isDirectCompleted ? new Date() : null,
+            actualDate: s === 1 && isDirectCompleted ? completionTimestamp : null,
             plannedDate: null,
             doctorId: creatorDoctorId,
             visitId:
@@ -533,16 +542,17 @@ export const updateTreatmentPlanItem = async (
           .json({ error: "Visit does not belong to this patient" });
       }
 
+      const completionTs = getEffectiveVisitTimestamp(visit) || new Date();
       updateData.status = "Completed";
       updateData.completedVisitId = targetVisitId;
-      updateData.completedAt = item.completedAt || new Date();
+      updateData.completedAt = item.completedAt || completionTs;
 
       if (item.sessions && item.sessions.length > 0) {
         await prisma.treatmentSession.updateMany({
           where: { treatmentPlanItemId: item.id },
           data: {
             status: "Completed",
-            actualDate: new Date(),
+            actualDate: completionTs,
             visitId: targetVisitId,
           },
         });
@@ -892,6 +902,7 @@ export const completeTreatmentSitting = async (
         .json({ error: "Sitting does not belong to this patient" });
     }
 
+    let sessionCompletionTs = new Date();
     if (visitId) {
       const visit = await prisma.visit.findUnique({ where: { id: visitId } });
       if (!visit || visit.patientId !== patientId) {
@@ -899,6 +910,8 @@ export const completeTreatmentSitting = async (
           .status(400)
           .json({ error: "Invalid visit for this patient" });
       }
+      const backdateTs = getEffectiveVisitTimestamp(visit);
+      if (backdateTs) sessionCompletionTs = backdateTs;
     }
 
     // 1. Mark this session completed
@@ -906,7 +919,7 @@ export const completeTreatmentSitting = async (
       where: { id: sessionId },
       data: {
         status: "Completed",
-        actualDate: new Date(),
+        actualDate: sessionCompletionTs,
         visitId: visitId || session.visitId,
         doctorId: doctorId || session.doctorId || (req.user as any)?.staffId || (req.user as any)?.id || null,
         workPerformed: workPerformed || session.workPerformed,
@@ -952,7 +965,7 @@ export const completeTreatmentSitting = async (
           ? visitId || session.treatmentPlanItem.completedVisitId
           : session.treatmentPlanItem.completedVisitId,
         completedAt: shouldMarkOverall
-          ? session.treatmentPlanItem.completedAt || new Date()
+          ? session.treatmentPlanItem.completedAt || sessionCompletionTs
           : session.treatmentPlanItem.completedAt,
         notes: session.treatmentPlanItem.notes,
       },

@@ -28,8 +28,8 @@ interface ClinicContextType {
   deletePatient: (id: string) => Promise<{ success: boolean; error?: string }>
   addAppointment: (appointment: Omit<Appointment, 'id'>) => Promise<Appointment>
   updateAppointment: (appointment: Partial<Appointment>) => Promise<void>
-  confirmAppointmentArrival: (appointmentId: string, reasonForVisit?: string) => Promise<{ success: boolean, visitId?: string, error?: string }>
-  startVisit: (patientId: string, doctorId?: string, isUrgent?: boolean, reasonForVisit?: string) => Promise<{ visit: Visit, queueEntry: QueueEntry }>
+  confirmAppointmentArrival: (appointmentId: string, reasonForVisit?: string, visitDate?: string) => Promise<{ success: boolean, visitId?: string, error?: string }>
+  startVisit: (patientId: string, doctorId?: string, isUrgent?: boolean, reasonForVisit?: string, visitDate?: string) => Promise<{ visit: Visit, queueEntry: QueueEntry }>
   updateVisit: (visitId: string, updates: Partial<Visit>) => Promise<{ success: boolean, error?: string }>
   cancelVisit: (visitId: string) => Promise<{ success: boolean, error?: string }>
   deleteVisit: (visitId: string) => Promise<{ success: boolean, error?: string }>
@@ -136,7 +136,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
 
   const reloadInventory = React.useCallback(async () => {
     try {
-      const res = await api.get<{ data: Medicine[] }>('/api/inventory?limit=200')
+      const res = await api.get<{ data: Medicine[] }>('/api/inventory?limit=2000')
       setMedicines((res as any).data || res || [])
     } catch (e) {
       console.error('Failed to reload inventory in ClinicContext', e)
@@ -145,12 +145,13 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
 
   const refreshClinicOperations = React.useCallback(async () => {
     try {
-      const [queueRes, visitsRes, staffRes, patientsRes, apptsRes] = await Promise.all([
+      const [queueRes, visitsRes, staffRes, patientsRes, apptsRes, inventoryRes] = await Promise.all([
         api.get<QueueEntry[]>('/api/queue'),
         api.get<any[]>('/api/visits'),
         api.get<any>('/api/staff?limit=100'),
         api.get<Patient[]>('/api/patients?limit=all'),
-        api.get<Appointment[]>('/api/appointments?limit=all')
+        api.get<Appointment[]>('/api/appointments?limit=all'),
+        api.get<{ data: Medicine[] }>('/api/inventory?limit=2000')
       ])
       
       const newQueue = (queueRes as any).data || queueRes || []
@@ -158,6 +159,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       const newStaff = (staffRes as any).data?.data || (staffRes as any).data || staffRes || []
       const newPatients = (patientsRes as any).data || patientsRes || []
       const newAppointments = (apptsRes as any).data || apptsRes || []
+      const newMedicines = (inventoryRes as any).data || inventoryRes || []
 
       // Merge any embedded patient objects from visits & queue so no patient ever shows 'Unknown'
       const patientMap = new Map<string, Patient>()
@@ -181,6 +183,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       setStaff(newStaff)
       setPatients(mergedPatients)
       setAppointments(newAppointments)
+      setMedicines(newMedicines)
 
       const allConsultations: Consultation[] = []
       const allPrescriptions: Prescription[] = []
@@ -296,7 +299,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     setAppointments(prev => prev.map(a => a.id === appointmentData.id ? appointment : a))
   }
 
-  const confirmAppointmentArrival = async (appointmentId: string, reasonForVisit?: string) => {
+  const confirmAppointmentArrival = async (appointmentId: string, reasonForVisit?: string, visitDate?: string) => {
     // Try to find locally first, but don't fail immediately if not found because 
     // it might have just been created in the same render cycle
     const appointment = appointments.find(a => a.id === appointmentId)
@@ -307,7 +310,8 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     // Phase 3.2: Complete the check-in transaction via backend
     const res = await api.post<{ data: { visit: Visit, queueEntry: QueueEntry } }>('/api/visits/check-in', { 
       appointmentId,
-      reasonForVisit: reasonForVisit || appointment?.type || appointment?.notes
+      reasonForVisit: reasonForVisit || appointment?.type || appointment?.notes,
+      ...(visitDate ? { visitDate } : {})
     })
     
     // Refetch queue and visits to maintain full context, or append directly
@@ -327,9 +331,9 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     return { success: true, visitId: visitObj.id }
   }
 
-  const startVisit = async (patientId: string, doctorId?: string, isUrgent = false, reasonForVisit?: string) => {
+  const startVisit = async (patientId: string, doctorId?: string, isUrgent = false, reasonForVisit?: string, visitDate?: string) => {
     const res = await api.post<Visit & { queueEntry: QueueEntry }>('/api/visits/walk-in', {
-      patientId, doctorId, isUrgent, reasonForVisit
+      patientId, doctorId, isUrgent, reasonForVisit, ...(visitDate ? { visitDate } : {})
     })
     
     const data = (res as any).data || res;

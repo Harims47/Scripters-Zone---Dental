@@ -116,15 +116,15 @@ export async function getOverviewReportData(params: OverviewFilterParams) {
     // Generate full contiguous date range
     trendDays = getDateArrayBetween(startDate, endDate);
   } else {
-    // Collect distinct dates from visits
+    // Collect distinct local dates from visits
     const dateSet = new Set<string>();
-    visits.forEach(v => dateSet.add(v.createdAt.toISOString().split('T')[0]));
+    visits.forEach(v => dateSet.add(v.createdAt.toLocaleDateString('en-CA')));
     trendDays = Array.from(dateSet).sort();
   }
 
   const visitsByDay: Record<string, typeof visits> = {};
   for (const v of visits) {
-    const day = v.createdAt.toISOString().split('T')[0];
+    const day = v.createdAt.toLocaleDateString('en-CA');
     if (!visitsByDay[day]) visitsByDay[day] = [];
     visitsByDay[day].push(v);
   }
@@ -136,7 +136,7 @@ export async function getOverviewReportData(params: OverviewFilterParams) {
   });
   const paymentsByDay: Record<string, number> = {};
   for (const p of allPaymentsInPeriod) {
-    const day = p.createdAt.toISOString().split('T')[0];
+    const day = p.createdAt.toLocaleDateString('en-CA');
     paymentsByDay[day] = (paymentsByDay[day] || 0) + p.amount;
   }
 
@@ -471,7 +471,7 @@ export async function getRevenueReportData(params: RevenueFilterParams) {
 
   const revenueByDayMap: Record<string, number> = {};
   for (const p of allPayments) {
-    const d = p.createdAt.toISOString().split('T')[0];
+    const d = p.createdAt.toLocaleDateString('en-CA');
     revenueByDayMap[d] = (revenueByDayMap[d] || 0) + p.amount;
   }
 

@@ -1,8 +1,11 @@
-import { useState, Fragment } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import {
   TOOTH_METADATA,
-  getToothInfo
+  getToothInfo,
+  isPrimaryFdiTooth
 } from '../../lib/toothMetadata';
+
+export type DentitionMode = 'permanent' | 'primary';
 
 export interface FdiToothChartProps {
   selectedTeeth: number[];
@@ -10,6 +13,7 @@ export interface FdiToothChartProps {
   plannedTeeth?: number[];
   completedTeeth?: number[];
   readOnly?: boolean;
+  patientAge?: number;
 }
 
 interface ToothLayout {
@@ -65,6 +69,36 @@ const LOWER_TEETH_LAYOUT: ToothLayout[] = [
   { fdi: 38, x: 344, y: 226, rot: 92, lx: 378, ly: 226 },
 ];
 
+// Primary (Pediatric / Deciduous) Upper Arch (55..51, 61..65)
+const PRIMARY_UPPER_TEETH_LAYOUT: ToothLayout[] = [
+  { fdi: 55, x: 84, y: 168, rot: -82, lx: 46, ly: 168 },
+  { fdi: 54, x: 98, y: 126, rot: -62, lx: 60, ly: 118 },
+  { fdi: 53, x: 124, y: 86, rot: -40, lx: 94, ly: 64 },
+  { fdi: 52, x: 158, y: 58, rot: -18, lx: 142, ly: 30 },
+  { fdi: 51, x: 194, y: 47, rot: -6, lx: 190, ly: 20 },
+
+  { fdi: 61, x: 226, y: 47, rot: 6, lx: 230, ly: 20 },
+  { fdi: 62, x: 262, y: 58, rot: 18, lx: 278, ly: 30 },
+  { fdi: 63, x: 296, y: 86, rot: 40, lx: 326, ly: 64 },
+  { fdi: 64, x: 322, y: 126, rot: 62, lx: 360, ly: 118 },
+  { fdi: 65, x: 336, y: 168, rot: 82, lx: 374, ly: 168 },
+];
+
+// Primary (Pediatric / Deciduous) Lower Arch (85..81, 71..75)
+const PRIMARY_LOWER_TEETH_LAYOUT: ToothLayout[] = [
+  { fdi: 85, x: 86, y: 256, rot: -98, lx: 48, ly: 256 },
+  { fdi: 84, x: 100, y: 298, rot: -118, lx: 62, ly: 306 },
+  { fdi: 83, x: 126, y: 338, rot: -140, lx: 96, ly: 362 },
+  { fdi: 82, x: 160, y: 366, rot: -162, lx: 144, ly: 394 },
+  { fdi: 81, x: 194, y: 377, rot: -174, lx: 190, ly: 404 },
+
+  { fdi: 71, x: 226, y: 377, rot: 174, lx: 230, ly: 404 },
+  { fdi: 72, x: 260, y: 366, rot: 162, lx: 276, ly: 394 },
+  { fdi: 73, x: 294, y: 338, rot: 140, lx: 324, ly: 362 },
+  { fdi: 74, x: 320, y: 298, rot: 118, lx: 358, ly: 306 },
+  { fdi: 75, x: 334, y: 256, rot: 98, lx: 372, ly: 256 },
+];
+
 /**
  * Anatomical Occlusal Crown Silhouette Renderer:
  * - 25% larger proportions for immediate clinical recognition
@@ -73,10 +107,12 @@ const LOWER_TEETH_LAYOUT: ToothLayout[] = [
  */
 function AnatomicalCrown({
   pos,
+  isPrimary = false,
   isSelected,
   isHovered
 }: {
   pos: number;
+  isPrimary?: boolean;
   isSelected: boolean;
   isHovered: boolean;
 }) {
@@ -142,8 +178,8 @@ function AnatomicalCrown({
     );
   }
 
-  if (pos <= 5) {
-    // Premolars
+  if (!isPrimary && pos <= 5) {
+    // Premolars (Permanent dentition only; primary pos 4 & 5 are molars)
     const isFirst = pos === 4;
     const w = isFirst ? 16 : 15.5;
     const h = isFirst ? 14 : 13.5;
@@ -173,8 +209,8 @@ function AnatomicalCrown({
     );
   }
 
-  // Molars
-  const scale = pos === 6 ? 1.25 : pos === 7 ? 1.15 : 1.05;
+  // Molars (Permanent pos 6..8, Primary pos 4..5)
+  const scale = isPrimary ? (pos === 5 ? 1.15 : 1.05) : (pos === 6 ? 1.25 : pos === 7 ? 1.15 : 1.05);
   const w = 15 * scale;
   const h = 13.5 * scale;
 
@@ -213,30 +249,95 @@ export function FdiToothChart({
   onToggleTooth,
   plannedTeeth: _plannedTeeth = [],
   completedTeeth = [],
-  readOnly = false
+  readOnly = false,
+  patientAge
 }: FdiToothChartProps) {
   const [hoveredTooth, setHoveredTooth] = useState<number | null>(null);
+  const [dentitionMode, setDentitionMode] = useState<DentitionMode>(() => {
+    if (selectedTeeth.some(t => isPrimaryFdiTooth(t))) return 'primary';
+    if (patientAge !== undefined && patientAge > 0 && patientAge < 15 && selectedTeeth.length === 0) return 'primary';
+    return 'permanent';
+  });
+
+  // Automatically switch view when editing an existing item whose teeth belong to the other dentition
+  useEffect(() => {
+    if (selectedTeeth.length === 0) return;
+    const hasPrimary = selectedTeeth.some(t => isPrimaryFdiTooth(t));
+    const hasPermanent = selectedTeeth.some(t => !isPrimaryFdiTooth(t));
+    if (hasPrimary && !hasPermanent) setDentitionMode('primary');
+    else if (hasPermanent && !hasPrimary) setDentitionMode('permanent');
+  }, [selectedTeeth]);
+
   const activeTooth = hoveredTooth || (selectedTeeth.length > 0 ? selectedTeeth[selectedTeeth.length - 1] : null);
   const hoveredInfo = activeTooth ? getToothInfo(activeTooth) : null;
+  const activeTeethLayout = dentitionMode === 'primary'
+    ? [...PRIMARY_UPPER_TEETH_LAYOUT, ...PRIMARY_LOWER_TEETH_LAYOUT]
+    : [...UPPER_TEETH_LAYOUT, ...LOWER_TEETH_LAYOUT];
+  const primarySelectedCount = selectedTeeth.filter(t => isPrimaryFdiTooth(t)).length;
+  const permanentSelectedCount = selectedTeeth.filter(t => !isPrimaryFdiTooth(t)).length;
 
   return (
     <div className="bg-gradient-to-b from-slate-50/60 to-white rounded-2xl border border-slate-200/80 p-2.5 sm:p-3 shadow-xs flex flex-col space-y-1.5 select-none w-full">
-      {/* Header & Orientation Notice */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1 pb-1.5 border-b border-slate-100">
-        <div>
-          <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-            <span className="inline-block w-2 h-2 rounded-full bg-teal-500 shadow-xs"></span>
-            FDI Dental Chart
-          </h3>
-          <p className="text-[10px] text-slate-500">
-            Interactive anatomical tooth chart (ISO 3950)
-          </p>
+      {/* Header & Dentition Toggle */}
+      <div className="flex flex-col gap-1.5 pb-1.5 border-b border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <span className="inline-block w-2 h-2 rounded-full bg-teal-500 shadow-xs"></span>
+              FDI Dental Chart
+            </h3>
+            <p className="text-[10px] text-slate-500">
+              Interactive anatomical tooth chart (ISO 3950)
+            </p>
+          </div>
+
+          {/* Permanent / Primary (Pediatric) Toggle */}
+          <div
+            role="group"
+            aria-label="Select FDI dentition chart"
+            className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10.5px] font-semibold"
+          >
+            <button
+              type="button"
+              onClick={() => setDentitionMode('permanent')}
+              className={`px-2 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                dentitionMode === 'permanent'
+                  ? 'bg-white text-teal-700 shadow-2xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Permanent (11–48)</span>
+              {permanentSelectedCount > 0 && (
+                <span className="px-1 rounded-full bg-sky-100 text-sky-700 text-[9px] font-bold">
+                  {permanentSelectedCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDentitionMode('primary')}
+              className={`px-2 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                dentitionMode === 'primary'
+                  ? 'bg-white text-indigo-700 shadow-2xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Pediatric / Primary (51–85)</span>
+              {primarySelectedCount > 0 && (
+                <span className="px-1 rounded-full bg-sky-100 text-sky-700 text-[9px] font-bold">
+                  {primarySelectedCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Orientation labels */}
-        <div className="flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-100/80 px-2 py-0.5 rounded-md">
+        <div className="flex items-center justify-between text-[9px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-100/80 px-2 py-0.5 rounded-md">
           <span>Patient Right (Dr. Left)</span>
-          <span className="text-slate-300">|</span>
+          <span className="text-slate-500 normal-case tracking-normal font-medium">
+            {dentitionMode === 'primary' ? '20 Primary Teeth' : '32 Permanent Teeth'}
+          </span>
           <span>Patient Left (Dr. Right)</span>
         </div>
       </div>
@@ -314,9 +415,9 @@ export function FdiToothChart({
 
           {/* Upper Jaw Badge */}
           <g className="select-none pointer-events-none">
-            <rect x="12" y="6" width="92" height="18" rx="4" fill="#eff6ff" stroke="#bfdbfe" strokeWidth="1" />
-            <text x="58" y="18.5" textAnchor="middle" fill="#1d4ed8" fontSize="9" fontWeight="700">
-              Upper Jaw (FDI 1)
+            <rect x="12" y="6" width="102" height="18" rx="4" fill="#eff6ff" stroke="#bfdbfe" strokeWidth="1" />
+            <text x="63" y="18.5" textAnchor="middle" fill="#1d4ed8" fontSize="9" fontWeight="700">
+              {dentitionMode === 'primary' ? 'Upper Jaw (FDI 5–6)' : 'Upper Jaw (FDI 1–2)'}
             </text>
           </g>
 
@@ -343,9 +444,9 @@ export function FdiToothChart({
 
           {/* Lower Jaw Badge */}
           <g className="select-none pointer-events-none">
-            <rect x="12" y="416" width="92" height="18" rx="4" fill="#eff6ff" stroke="#bfdbfe" strokeWidth="1" />
-            <text x="58" y="428.5" textAnchor="middle" fill="#1d4ed8" fontSize="9" fontWeight="700">
-              Lower Jaw (FDI 4)
+            <rect x="12" y="416" width="102" height="18" rx="4" fill="#eff6ff" stroke="#bfdbfe" strokeWidth="1" />
+            <text x="63" y="428.5" textAnchor="middle" fill="#1d4ed8" fontSize="9" fontWeight="700">
+              {dentitionMode === 'primary' ? 'Lower Jaw (FDI 8–7)' : 'Lower Jaw (FDI 4–3)'}
             </text>
           </g>
 
@@ -357,10 +458,11 @@ export function FdiToothChart({
             <line x1="210" y1="392" x2="210" y2="414" stroke="#64748b" strokeWidth="1.2" strokeDasharray="3 2" />
           </g>
 
-          {/* 32 Teeth & Labels */}
-          {[...UPPER_TEETH_LAYOUT, ...LOWER_TEETH_LAYOUT].map((item) => {
+          {/* Teeth & Labels (32 Permanent or 20 Primary) */}
+          {activeTeethLayout.map((item) => {
             const { fdi, x, y, rot, lx, ly } = item;
             const info = TOOTH_METADATA[fdi];
+            const isPrimary = info?.dentition === 'Primary' || isPrimaryFdiTooth(fdi);
             const isSelected = selectedTeeth.includes(fdi);
             const hasCompleted = completedTeeth.includes(fdi);
             const isHovered = hoveredTooth === fdi;
@@ -386,6 +488,7 @@ export function FdiToothChart({
                 >
                   <AnatomicalCrown
                     pos={info.position}
+                    isPrimary={isPrimary}
                     isSelected={isSelected}
                     isHovered={isHovered}
                   />
@@ -395,8 +498,8 @@ export function FdiToothChart({
                       <ellipse
                         cx="0"
                         cy="0"
-                        rx={info.position >= 6 ? 19 : info.position >= 4 ? 16 : 14}
-                        ry={info.position >= 6 ? 17 : info.position >= 4 ? 14 : 9}
+                        rx={isPrimary ? (info.position >= 4 ? 17 : 14) : (info.position >= 6 ? 19 : info.position >= 4 ? 16 : 14)}
+                        ry={isPrimary ? (info.position >= 4 ? 15 : 10) : (info.position >= 6 ? 17 : info.position >= 4 ? 14 : 9)}
                         fill="#38bdf8"
                         fillOpacity="0.45"
                         stroke="#0284c7"
@@ -465,7 +568,11 @@ export function FdiToothChart({
             <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-teal-100 text-teal-700 font-bold text-[9px] shrink-0">
               i
             </span>
-            <span className="whitespace-nowrap">Click tooth to select • FDI standard (11–48)</span>
+            <span className="whitespace-nowrap">
+              {dentitionMode === 'primary'
+                ? 'Click tooth to select • FDI Primary / Pediatric (51–85)'
+                : 'Click tooth to select • FDI Permanent (11–48)'}
+            </span>
           </div>
         )}
       </div>

@@ -377,7 +377,7 @@ export function DoctorWorkspacePage() {
   const visitId = searchParams.get('visitId')
   const navigate = useNavigate()
 
-  const { visits, patients, consultations, prescriptions, medicines, saveConsultation, updateVisit, savePrescription, recordPayment, payments, queue, staff, assignDoctor, refreshClinicOperations } = useClinicContext()
+  const { visits, patients, consultations, prescriptions, medicines, saveConsultation, updateVisit, savePrescription, recordPayment, payments, queue, staff, assignDoctor, refreshClinicOperations, reloadInventory } = useClinicContext()
   const { currentUser } = useAuth()
   const isHeadDoctor = currentUser?.role === 'Head Doctor'
 
@@ -797,6 +797,7 @@ export function DoctorWorkspacePage() {
   }, [resetPrescriptionToSaved, prescriptionModalOpen])
 
   const handleOpenPrescriptionModal = () => {
+    reloadInventory().catch(console.error)
     resetPrescriptionToSaved()
     setPrescriptionModalOpen(true)
   }
@@ -1892,6 +1893,7 @@ export function DoctorWorkspacePage() {
                 <TreatmentPlanUI
                   key={`${patient.id}-${visitId || 'no-visit'}`}
                   patientId={patient.id}
+                  patientAge={patient.age}
                   currentVisitId={visitId!}
                   treatmentFee={treatmentFee}
                   isFeeLocked={isVisitAtReception}
