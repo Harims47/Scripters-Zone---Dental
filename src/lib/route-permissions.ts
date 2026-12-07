@@ -42,6 +42,11 @@ export function canAccessRoute(role: ClinicRole, path: string, userPermissions?:
     return role === 'Head Doctor'
   }
 
+  // Invariant: System Monitor is strictly Head Doctor only
+  if (path.startsWith('/system-monitor')) {
+    return role === 'Head Doctor'
+  }
+
   // Find the matching module for the path
   const matchingKey = Object.keys(ROUTE_MODULE_MAP).find(prefix => path.startsWith(prefix))
   

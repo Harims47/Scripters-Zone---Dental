@@ -18,6 +18,7 @@ import { PartialPaymentAlertsPage } from './pages/PartialPaymentAlertsPage';
 import { HistoricalMigrationPage } from './pages/HistoricalMigrationPage';
 import { ReimbursementPage } from './pages/ReimbursementPage';
 import { LabPage } from './pages/LabPage';
+import { SystemMonitorPage } from './pages/SystemMonitorPage';
 import { ClinicProvider } from './context/ClinicContext';
 import { AuthProvider } from './context/AuthContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
@@ -29,6 +30,9 @@ import { PremiumReferencePage } from './pages/PremiumReferencePage';
 import { useAuth } from './context/AuthContext';
 
 import { Toaster } from 'react-hot-toast';
+import { AppErrorBoundary, installGlobalClientErrorHandlers } from './components/monitoring/AppErrorBoundary';
+
+installGlobalClientErrorHandlers();
 
 const RoleBasedRedirect = () => {
   const { currentUser } = useAuth();
@@ -38,6 +42,7 @@ const RoleBasedRedirect = () => {
 
 function App() {
   return (
+    <AppErrorBoundary>
     <AuthProvider>
       <ClinicProvider>
         <BrowserRouter>
@@ -63,6 +68,7 @@ function App() {
             <Route path="lab" element={<LabPage />} />
             <Route path="staff" element={<StaffPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="system-monitor" element={<SystemMonitorPage />} />
             <Route path="historical-migration" element={<HistoricalMigrationPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="premium-reference" element={<PremiumReferencePage />} />
@@ -80,6 +86,7 @@ function App() {
       <Toaster position="top-right" toastOptions={{ className: 'font-medium' }} />
     </ClinicProvider>
     </AuthProvider>
+    </AppErrorBoundary>
   );
 }
 

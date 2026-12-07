@@ -16,8 +16,13 @@ export function validateJwtSecret(): string {
     throw new Error('FATAL: JWT_SECRET must be at least 8 characters.');
   }
 
-  if (process.env.NODE_ENV === 'production' && secret.trim().length < 32) {
-    console.warn('[Security Warning] JWT_SECRET is recommended to be at least 32 characters in production.');
+  if (process.env.NODE_ENV === 'production') {
+    if (secret.trim() === 'dev_secret_key_change_in_production') {
+      throw new Error('FATAL: Default development JWT_SECRET cannot be used in production.');
+    }
+    if (secret.trim().length < 32) {
+      console.warn('[Security Warning] JWT_SECRET is recommended to be at least 32 characters in production.');
+    }
   }
 
   return secret.trim();

@@ -93,6 +93,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       setConsultations([])
       setPrescriptions([])
       setDispensings([])
+      setPayments([])
     }
   }, [isAuthenticated])
 

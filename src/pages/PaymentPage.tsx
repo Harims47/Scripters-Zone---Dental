@@ -38,6 +38,7 @@ export function PaymentPage() {
   const [activeMethod, setActiveMethod] = useState<PaymentMethod>(null)
   const [paymentState, setPaymentState] = useState<'pending' | 'completed'>('pending')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [isMarkingPaid, setIsMarkingPaid] = useState(false)
 
   useEffect(() => {
     if (urlPatientId) setSearch(urlPatientId)
@@ -117,14 +118,20 @@ export function PaymentPage() {
 
   const handleMarkAsPaid = async () => {
     if (selectedRow && activeMethod && (activeMethod === 'Cash' || activeMethod === 'GPay')) {
+      if (isMarkingPaid) return
       setErrorMsg(null)
-      const result = await recordPayment(selectedRow.visitId, selectedRow.amountDue, activeMethod as 'Cash' | 'GPay')
-      
-      if (result.success) {
-        setPaymentState('completed')
-        fetchPayments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterStatus)
-      } else {
-        setErrorMsg(result.error || 'Failed to record payment')
+      setIsMarkingPaid(true)
+      try {
+        const result = await recordPayment(selectedRow.visitId, selectedRow.amountDue, activeMethod as 'Cash' | 'GPay')
+        
+        if (result.success) {
+          setPaymentState('completed')
+          fetchPayments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterStatus)
+        } else {
+          setErrorMsg(result.error || 'Failed to record payment')
+        }
+      } finally {
+        setIsMarkingPaid(false)
       }
     } else {
        setErrorMsg('Please select a valid payment method.')
@@ -370,11 +377,13 @@ export function PaymentPage() {
                   </div>
                   
                   <DialogFooter className="px-6 py-4 border-t bg-slate-50 gap-2 sm:gap-0">
-                    <Button variant="outline" onClick={() => setDrawerOpen(false)} className="bg-white">Cancel</Button>
+                    <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isMarkingPaid} className="bg-white">Cancel</Button>
                     <Button 
                       className="bg-indigo-600 hover:bg-indigo-700" 
                       onClick={handleMarkAsPaid}
                       disabled={!activeMethod}
+                      loading={isMarkingPaid}
+                      loadingText="Processing..."
                     >
                       Payment Received
                     </Button>

@@ -67,6 +67,8 @@ export function Dashboard() {
   const [selectedQueueItem, setSelectedQueueItem] = useState<WaitingPatientItem | null>(null)
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('')
   const [assigning, setAssigning] = useState(false)
+  const [callingQueueId, setCallingQueueId] = useState<string | null>(null)
+  const [startingVisitId, setStartingVisitId] = useState<string | null>(null)
 
 
   // Prevent duplicate requests during lifecycle (DASH-15)
@@ -94,6 +96,7 @@ export function Dashboard() {
 
   // Handle Call Patient from Reception Desk perspective
   const handleCallPatient = async (item: WaitingPatientItem) => {
+    setCallingQueueId(item.id)
     try {
       await api.patch(`/api/queue/${item.id}/transition`, { action: 'CALL_PATIENT' })
       toast.success(`Patient ${item.patientName} called`)
@@ -101,11 +104,14 @@ export function Dashboard() {
       await fetchDashboard()
     } catch (err: any) {
       toast.error(err?.message || 'Failed to call patient')
+    } finally {
+      setCallingQueueId(null)
     }
   }
 
   // Handle Start Consultation for Duty Doctor
   const handleStartConsultation = async (visitId: string, patientId: string) => {
+    setStartingVisitId(visitId)
     try {
       // Find queue entry if not given
       const qEntry = data?.waitingPatients.find(p => p.visitId === visitId) || data?.dutyDoctor?.currentPatient
@@ -121,6 +127,8 @@ export function Dashboard() {
       console.error(err)
       refreshClinicOperations().catch(console.error)
       navigate(`/doctor/patient/${patientId}?visitId=${visitId}`)
+    } finally {
+      setStartingVisitId(null)
     }
   }
 
@@ -372,6 +380,8 @@ export function Dashboard() {
             <WaitingPatientsTable 
               items={isDutyDoctor ? (dutyDoctorSlice?.myWaitingPatients || []) : (data?.waitingPatients || [])}
               isDoctor={isDutyDoctor}
+              callingQueueId={callingQueueId}
+              startingVisitId={startingVisitId}
               onCall={handleCallPatient}
               onAssign={handleOpenAssignModal}
               onStartConsultation={(item) => handleStartConsultation(item.visitId, item.patientId)}
@@ -463,13 +473,15 @@ export function Dashboard() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAssignModalOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setAssignModalOpen(false)} disabled={assigning}>Cancel</Button>
             <Button 
               onClick={handleConfirmAssign} 
-              disabled={!selectedDoctorId || assigning}
+              disabled={!selectedDoctorId}
+              loading={assigning}
+              loadingText="Assigning..."
               className="bg-indigo-600 hover:bg-indigo-700 text-white"
             >
-              {assigning ? 'Assigning...' : 'Assign to Doctor'}
+              Assign to Doctor
             </Button>
           </DialogFooter>
         </DialogContent>

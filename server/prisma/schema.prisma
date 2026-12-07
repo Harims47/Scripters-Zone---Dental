@@ -721,5 +721,34 @@ model LabRequest {
   @@index([status])
 }
 
+model SystemErrorLog {
+  id             String    @id @default(uuid())
+  errorCode      String
+  source         String    @default("BACKEND") // "BACKEND" | "DATABASE" | "FRONTEND"
+  severity       String    @default("ERROR")   // "CRITICAL" | "ERROR" | "WARNING"
+  method         String?
+  path           String?
+  statusCode     Int?
+  tableName      String?
+  operation      String?
+  dbErrorCode    String?
+  userId         String?
+  username       String?
+  userRole       String?
+  errorMessage   String    @db.Text
+  stackTrace     String?   @db.Text
+  requestSummary String?   @db.Text
+  resolved       Boolean   @default(false)
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([severity])
+  @@index([resolved])
+  @@index([errorCode])
+  @@index([tableName])
+}
+
+
 
 

@@ -194,8 +194,13 @@ export function AppointmentsPage() {
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<AppointmentRow | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [isCheckingIn, setIsCheckingIn] = useState(false)
 
   const handleSave = async () => {
+    if (isSaving) return
+    setIsSaving(true)
     try {
       if (drawerMode === 'create') {
         await addAppointment({
@@ -223,6 +228,8 @@ export function AppointmentsPage() {
     } catch (err: any) {
       console.error(err)
       alert(err.message || 'Failed to save appointment')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -232,7 +239,8 @@ export function AppointmentsPage() {
   }
 
   const handleDelete = async () => {
-    if (cancelTarget) {
+    if (cancelTarget && !isCancelling) {
+      setIsCancelling(true)
       try {
         await updateAppointment({ id: cancelTarget.id, status: 'Cancelled' })
         setCancelModalOpen(false)
@@ -241,6 +249,8 @@ export function AppointmentsPage() {
       } catch (err: any) {
         console.error(err)
         alert(err.message || 'Failed to cancel appointment')
+      } finally {
+        setIsCancelling(false)
       }
     }
   }
@@ -251,7 +261,8 @@ export function AppointmentsPage() {
   }
 
   const handleConfirmArrival = async () => {
-    if (checkInTarget) {
+    if (checkInTarget && !isCheckingIn) {
+      setIsCheckingIn(true)
       try {
         await confirmAppointmentArrival(checkInTarget.id)
         setCheckInModalOpen(false)
@@ -259,6 +270,8 @@ export function AppointmentsPage() {
       } catch (err: any) {
         console.error(err)
         alert(err.message || 'Failed to check in appointment')
+      } finally {
+        setIsCheckingIn(false)
       }
     }
   }
@@ -727,11 +740,13 @@ export function AppointmentsPage() {
               </DrawerFooterActions>
             ) : (
               <DrawerFooterActions>
-                <Button variant="outline" onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto">Cancel</Button>
+                <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isSaving} className="w-full sm:w-auto">Cancel</Button>
                 <Button
                   className="w-full sm:w-auto"
                   onClick={handleSave}
                   disabled={isCreating && !activeItem.patientId}
+                  loading={isSaving}
+                  loadingText={isCreating ? 'Scheduling...' : 'Saving...'}
                 >
                   {isCreating ? 'Schedule Appointment' : 'Save Changes'}
                 </Button>
@@ -754,8 +769,8 @@ export function AppointmentsPage() {
             </p>
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setCheckInModalOpen(false)}>Cancel</Button>
-            <Button onClick={handleConfirmArrival} className="bg-teal-600 hover:bg-teal-700 text-white">Confirm Check In</Button>
+            <Button variant="outline" onClick={() => setCheckInModalOpen(false)} disabled={isCheckingIn}>Cancel</Button>
+            <Button onClick={handleConfirmArrival} loading={isCheckingIn} loadingText="Checking In..." className="bg-teal-600 hover:bg-teal-700 text-white">Confirm Check In</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -772,8 +787,8 @@ export function AppointmentsPage() {
             </p>
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setCancelModalOpen(false)}>Back</Button>
-            <Button variant="destructive" onClick={handleDelete}>Cancel Appointment</Button>
+            <Button variant="outline" onClick={() => setCancelModalOpen(false)} disabled={isCancelling}>Back</Button>
+            <Button variant="destructive" onClick={handleDelete} loading={isCancelling} loadingText="Cancelling...">Cancel Appointment</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

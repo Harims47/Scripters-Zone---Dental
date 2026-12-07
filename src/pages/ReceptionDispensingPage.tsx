@@ -73,6 +73,7 @@ export function ReceptionDispensingPage() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dispenseState, setDispenseState] = useState<'reviewing' | 'completed'>('reviewing')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [isDispensing, setIsDispensing] = useState(false)
 
   // Editable local state for items inside the drawer
   const [activeItems, setActiveItems] = useState<DispensingItem[]>([])
@@ -90,20 +91,25 @@ export function ReceptionDispensingPage() {
   }
 
   const handleComplete = async () => {
-    if (selectedRow) {
+    if (selectedRow && !isDispensing) {
       setErrorMsg(null)
-      const mappedItems = activeItems.map(item => ({
-        medicineId: item.medicineId,
-        prescribedQuantity: item.prescribedQty,
-        dispensedQuantity: item.dispensedQty
-      }))
+      setIsDispensing(true)
+      try {
+        const mappedItems = activeItems.map(item => ({
+          medicineId: item.medicineId,
+          prescribedQuantity: item.prescribedQty,
+          dispensedQuantity: item.dispensedQty
+        }))
 
-      const result = await completeDispensing(selectedRow.visitId, selectedRow.prescriptionId, mappedItems)
-      
-      if (result.success) {
-        setDispenseState('completed')
-      } else {
-        setErrorMsg(result.error || 'Failed to dispense')
+        const result = await completeDispensing(selectedRow.visitId, selectedRow.prescriptionId, mappedItems)
+        
+        if (result.success) {
+          setDispenseState('completed')
+        } else {
+          setErrorMsg(result.error || 'Failed to dispense')
+        }
+      } finally {
+        setIsDispensing(false)
       }
     }
   }
@@ -321,8 +327,13 @@ export function ReceptionDispensingPage() {
                       </span>
                     </div>
                     <DrawerFooterActions>
-                      <Button variant="outline" onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto">Cancel</Button>
-                      <Button className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700" onClick={handleComplete}>
+                      <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isDispensing} className="w-full sm:w-auto">Cancel</Button>
+                      <Button
+                        className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700"
+                        onClick={handleComplete}
+                        loading={isDispensing}
+                        loadingText="Dispensing..."
+                      >
                         Complete Dispensing
                       </Button>
                     </DrawerFooterActions>

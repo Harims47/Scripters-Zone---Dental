@@ -100,6 +100,7 @@ export function PatientsPage() {
   const [visitReason, setVisitReason] = useState('');
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isSavingPatient, setIsSavingPatient] = useState(false);
+  const [isStartingVisit, setIsStartingVisit] = useState(false);
   const [duplicatePhoneWarning, setDuplicatePhoneWarning] = useState<{
     name: string;
     phone: string;
@@ -249,7 +250,8 @@ export function PatientsPage() {
   };
 
   const handleConfirmVisit = async () => {
-    if (!selectedPatient || !visitDoctor) return;
+    if (!selectedPatient || !visitDoctor || isStartingVisit) return;
+    setIsStartingVisit(true);
     try {
       await startVisit(selectedPatient.id, visitDoctor, false, visitReason);
       toast.success(`Visit started for ${selectedPatient.name}.`);
@@ -260,6 +262,8 @@ export function PatientsPage() {
       } else {
         toast.error('Failed to start visit. ' + (err.response?.status || err.message));
       }
+    } finally {
+      setIsStartingVisit(false);
     }
   };
 
@@ -801,30 +805,30 @@ export function PatientsPage() {
                   </>
                 ) : drawerMode === 'startVisit' ? (
                   <>
-                    <Button variant="outline" onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto bg-white shadow-sm">
+                    <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isStartingVisit} className="w-full sm:w-auto bg-white shadow-sm">
                       Cancel
                     </Button>
-                    <Button className="w-full sm:w-auto bg-teal-600 hover:bg-teal-700 shadow-sm" onClick={handleConfirmVisit} disabled={!visitDoctor}>
+                    <Button className="w-full sm:w-auto bg-teal-600 hover:bg-teal-700 shadow-sm" onClick={handleConfirmVisit} disabled={!visitDoctor} loading={isStartingVisit} loadingText="Starting Visit...">
                       <Play className="w-4 h-4 mr-2" />
                       Create & Add to Queue
                     </Button>
                   </>
                 ) : drawerMode === 'create' ? (
                   <>
-                    <Button variant="outline" onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto bg-white shadow-sm">
+                    <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isSavingPatient} className="w-full sm:w-auto bg-white shadow-sm">
                       Cancel
                     </Button>
-                    <Button className="w-full sm:w-auto shadow-sm" onClick={handleSaveNewPatient} disabled={isSavingPatient || !newPatient.name || !newPatient.phone || !newPatient.age}>
-                      {isSavingPatient ? 'Registering...' : 'Register Patient'}
+                    <Button className="w-full sm:w-auto shadow-sm" onClick={handleSaveNewPatient} disabled={!newPatient.name || !newPatient.phone || !newPatient.age} loading={isSavingPatient} loadingText="Registering...">
+                      Register Patient
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Button variant="outline" onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto bg-white shadow-sm">
+                    <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isSavingPatient} className="w-full sm:w-auto bg-white shadow-sm">
                       Cancel
                     </Button>
-                    <Button className="w-full sm:w-auto shadow-sm" onClick={handleUpdatePatient} disabled={isSavingPatient}>
-                      {isSavingPatient ? 'Saving...' : 'Save Changes'}
+                    <Button className="w-full sm:w-auto shadow-sm" onClick={handleUpdatePatient} loading={isSavingPatient} loadingText="Saving...">
+                      Save Changes
                     </Button>
                   </>
                 )}

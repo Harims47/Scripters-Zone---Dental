@@ -221,13 +221,17 @@ export function WaitingPatientsTable({
   onCall, 
   onAssign,
   onStartConsultation,
-  isDoctor = false
+  isDoctor = false,
+  callingQueueId = null,
+  startingVisitId = null
 }: { 
   items: WaitingPatientItem[]
   onCall?: (item: WaitingPatientItem) => void
   onAssign?: (item: WaitingPatientItem) => void
   onStartConsultation?: (item: WaitingPatientItem) => void
   isDoctor?: boolean
+  callingQueueId?: string | null
+  startingVisitId?: string | null
 }) {
   const navigate = useNavigate()
   const [expandedPatientIds, setExpandedPatientIds] = useState<Record<string, boolean>>({})
@@ -308,6 +312,8 @@ export function WaitingPatientsTable({
                     {isDoctor ? (
                       <Button 
                         size="sm" 
+                        loading={startingVisitId === item.visitId}
+                        loadingText="Starting..."
                         className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
                         onClick={() => onStartConsultation?.(item)}
                       >
@@ -317,6 +323,8 @@ export function WaitingPatientsTable({
                       <Button 
                         variant="outline" 
                         size="sm" 
+                        loading={callingQueueId === item.id}
+                        loadingText="Calling..."
                         className="h-7 text-xs border-slate-200 text-slate-700 hover:bg-slate-100"
                         onClick={() => onCall?.(item)}
                       >

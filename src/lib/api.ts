@@ -28,11 +28,13 @@ export const API_BASE_URL = getApiBaseUrl();
 export class ApiError extends Error {
   status: number;
   data: any;
+  errorCode?: string;
 
   constructor(status: number, message: string, data?: any) {
     super(message);
     this.status = status;
     this.data = data;
+    this.errorCode = data?.errorCode;
     this.name = 'ApiError';
   }
 }
@@ -62,8 +64,20 @@ export const api = {
       }
 
       if (!response.ok) {
+        if (
+          response.status === 401 &&
+          typeof window !== 'undefined' &&
+          !endpoint.includes('/api/auth/login') &&
+          !endpoint.includes('/api/auth/me')
+        ) {
+          window.dispatchEvent(new CustomEvent('dental:unauthorized', { detail: { endpoint } }));
+        }
         // Return a clean application-level error
-        const message = data?.error || response.statusText || 'An unexpected error occurred';
+        const rawMessage = data?.error || response.statusText || 'An unexpected error occurred';
+        const message =
+          response.status >= 500 && data?.errorCode
+            ? `${rawMessage} (Ref: ${data.errorCode})`
+            : rawMessage;
         throw new ApiError(response.status, message, data);
       }
 
@@ -114,6 +128,9 @@ export const api = {
     const response = await fetch(url, { credentials: 'include' });
     
     if (!response.ok) {
+      if (response.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('dental:unauthorized', { detail: { endpoint } }));
+      }
       throw new Error(`Failed to download file: ${response.statusText}`);
     }
 

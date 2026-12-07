@@ -404,6 +404,13 @@ export function DoctorWorkspacePage() {
   const [completeModalOpen, setCompleteModalOpen] = useState(false)
   const [transferModalOpen, setTransferModalOpen] = useState(false)
   const [transferDoctorId, setTransferDoctorId] = useState<string>('')
+  const [isSavingConsultation, setIsSavingConsultation] = useState(false)
+  const [isSavingPrescription, setIsSavingPrescription] = useState(false)
+  const [isCheckingCompletion, setIsCheckingCompletion] = useState(false)
+  const [isCompletingVisit, setIsCompletingVisit] = useState(false)
+  const [isTransferring, setIsTransferring] = useState(false)
+  const [isPrintingRx, setIsPrintingRx] = useState(false)
+  const [isDownloadingInvoice, setIsDownloadingInvoice] = useState(false)
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
   const [viewingHistoricalVisitId, setViewingHistoricalVisitId] = useState<string | null>(null)
 
@@ -535,6 +542,7 @@ export function DoctorWorkspacePage() {
       alert('Visit ID is missing.')
       return
     }
+    setIsDownloadingInvoice(true)
     try {
       const url = `${API_BASE_URL}/api/documents/invoice/${visitId}`
       const response = await fetch(url, {
@@ -561,6 +569,8 @@ export function DoctorWorkspacePage() {
     } catch (err: any) {
       console.error('Error downloading invoice:', err)
       alert(err.message || 'Could not download invoice PDF')
+    } finally {
+      setIsDownloadingInvoice(false)
     }
   }
 
@@ -797,6 +807,7 @@ export function DoctorWorkspacePage() {
   }
 
   const handlePrintPrescription = async () => {
+    setIsPrintingRx(true);
     try {
       const response = await fetch(`${API_BASE_URL}/api/documents/prescription/${visitId}`, {
         method: 'GET',
@@ -809,6 +820,8 @@ export function DoctorWorkspacePage() {
       setTimeout(() => window.URL.revokeObjectURL(url), 1000);
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsPrintingRx(false);
     }
   };
 
@@ -834,30 +847,35 @@ export function DoctorWorkspacePage() {
 
   // --- Handlers ---
   const handleSaveConsultation = async () => {
-    if (visitId) {
+    if (visitId && !isSavingConsultation) {
       if (consultationFee === 0 && !consultationZeroReason.trim()) {
         setIsConsultationZeroFeeModalOpen(true);
         return;
       }
-      const effectiveTreatmentFee = treatmentFee > 0 ? treatmentFee : (visit?.treatmentFee || 0);
-      const res = await saveConsultation(visitId, {
-        reasonForVisit: reason,
-        clinicalNotes: notes.trim(),
-        consultationFee,
-        treatmentFee: effectiveTreatmentFee,
-        consultationWaiverReason: consultationFee === 0 ? consultationZeroReason.trim() : null,
-        treatmentWaiverReason: effectiveTreatmentFee === 0 ? treatmentZeroReason.trim() : null
-      });
-      if (res && !res.success) {
-        alert(res.error || 'Failed to save consultation');
-        return;
-      }
+      setIsSavingConsultation(true);
       try {
-        await refreshClinicOperations();
-      } catch (e) {
-        console.error('Failed to refresh clinic operations after consultation save:', e);
+        const effectiveTreatmentFee = treatmentFee > 0 ? treatmentFee : (visit?.treatmentFee || 0);
+        const res = await saveConsultation(visitId, {
+          reasonForVisit: reason,
+          clinicalNotes: notes.trim(),
+          consultationFee,
+          treatmentFee: effectiveTreatmentFee,
+          consultationWaiverReason: consultationFee === 0 ? consultationZeroReason.trim() : null,
+          treatmentWaiverReason: effectiveTreatmentFee === 0 ? treatmentZeroReason.trim() : null
+        });
+        if (res && !res.success) {
+          alert(res.error || 'Failed to save consultation');
+          return;
+        }
+        try {
+          await refreshClinicOperations();
+        } catch (e) {
+          console.error('Failed to refresh clinic operations after consultation save:', e);
+        }
+        setConsultationModalOpen(false);
+      } finally {
+        setIsSavingConsultation(false);
       }
-      setConsultationModalOpen(false);
     }
   };
 
@@ -866,41 +884,48 @@ export function DoctorWorkspacePage() {
       setPrescriptionModalOpen(false)
       return
     }
-    const result = await savePrescription({
-      visitId,
-      doctorId: visit.doctorId || '',
-      status: 'Finalized',
-      notes: '',
-      items: activePrescription.map(item => {
-        const combinedInstructions = [
-          item.instructions?.trim(),
-          item.customInstructions?.trim()
-        ].filter(Boolean).join(' | ');
+    if (isSavingPrescription) return
+    setIsSavingPrescription(true)
+    try {
+      const result = await savePrescription({
+        visitId,
+        doctorId: visit.doctorId || '',
+        status: 'Finalized',
+        notes: '',
+        items: activePrescription.map(item => {
+          const combinedInstructions = [
+            item.instructions?.trim(),
+            item.customInstructions?.trim()
+          ].filter(Boolean).join(' | ');
 
-        return {
-          medicineId: item.id,
-          quantity: item.quantity,
-          dosage: item.dosage,
-          frequency: item.frequency || '',
-          duration: item.duration,
-          instructions: combinedInstructions || ''
-        };
+          return {
+            medicineId: item.id,
+            quantity: item.quantity,
+            dosage: item.dosage,
+            frequency: item.frequency || '',
+            duration: item.duration,
+            instructions: combinedInstructions || ''
+          };
+        })
       })
-    })
-    if (result.success) {
-      setPrescriptionModalOpen(false)
-    } else {
-      alert('Failed to save prescription: ' + result.error)
+      if (result.success) {
+        setPrescriptionModalOpen(false)
+      } else {
+        alert('Failed to save prescription: ' + result.error)
+      }
+    } finally {
+      setIsSavingPrescription(false)
     }
   }
 
   const handleComplete = async (ownerOverride?: 'RECEPTION' | 'DOCTOR') => {
     const activePaymentOwner = isHeadDoctor ? (ownerOverride || paymentOwner) : 'RECEPTION';
-    if (visitId) {
+    if (visitId && !isCompletingVisit) {
       if (consultation && consultationFee === 0 && !consultationZeroReason.trim()) {
         setIsConsultationZeroFeeModalOpen(true);
         return;
       }
+      setIsCompletingVisit(true);
       try {
         if (consultation) {
           const result = await saveConsultation(
@@ -948,6 +973,8 @@ export function DoctorWorkspacePage() {
       } catch (err: any) {
         console.error('Error completing visit:', err);
         alert(err.response?.data?.error || err.message || 'Failed to complete visit');
+      } finally {
+        setIsCompletingVisit(false);
       }
     }
   };
@@ -1037,8 +1064,9 @@ export function DoctorWorkspacePage() {
       alert("Queue entry not found for this visit");
       return;
     }
-    if (!transferDoctorId) return;
+    if (!transferDoctorId || isTransferring) return;
 
+    setIsTransferring(true);
     try {
       const result = await assignDoctor(queueEntry.id, transferDoctorId);
       if (result.success) {
@@ -1050,6 +1078,8 @@ export function DoctorWorkspacePage() {
     } catch (err) {
       console.error(err);
       alert('Failed to transfer patient');
+    } finally {
+      setIsTransferring(false);
     }
   }
 
@@ -1655,9 +1685,13 @@ export function DoctorWorkspacePage() {
               </Button>
               <Button
                 size="lg"
+                loading={isCheckingCompletion}
+                loadingText="Preparing..."
                 className="flex-1 sm:flex-initial sm:w-auto h-11 px-3 sm:px-6 text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
                 onClick={async () => {
-                  const hasMedicines = (prescription && prescription.items && prescription.items.length > 0) || activePrescription.length > 0
+                  setIsCheckingCompletion(true);
+                  try {
+                    const hasMedicines = (prescription && prescription.items && prescription.items.length > 0) || activePrescription.length > 0
                   if (!hasMedicines) {
                     const res = await MySwal.fire({
                       title: 'No Medicines Prescribed',
@@ -1800,13 +1834,16 @@ export function DoctorWorkspacePage() {
                     }
                   }
 
-                  if (!isHeadDoctor) {
-                    setPaymentOwner('RECEPTION');
-                    await handleComplete('RECEPTION');
-                    return;
-                  }
+                    if (!isHeadDoctor) {
+                      setPaymentOwner('RECEPTION');
+                      await handleComplete('RECEPTION');
+                      return;
+                    }
 
-                  setCompleteModalOpen(true);
+                    setCompleteModalOpen(true);
+                  } finally {
+                    setIsCheckingCompletion(false);
+                  }
                 }}
               >
                 Complete Consultation
@@ -2264,8 +2301,8 @@ export function DoctorWorkspacePage() {
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setConsultationModalOpen(false)}>Cancel</Button>
-              <Button onClick={handleSaveConsultation}>Save Consultation</Button>
+              <Button variant="outline" onClick={() => setConsultationModalOpen(false)} disabled={isSavingConsultation}>Cancel</Button>
+              <Button onClick={handleSaveConsultation} loading={isSavingConsultation} loadingText="Saving...">Save Consultation</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -2440,11 +2477,13 @@ export function DoctorWorkspacePage() {
             </DndContext>
 
             <DialogFooter className="px-6 py-4 bg-white border-t border-slate-100 shrink-0">
-              <Button variant="outline" onClick={handleClosePrescriptionModal}>Cancel</Button>
+              <Button variant="outline" onClick={handleClosePrescriptionModal} disabled={isSavingPrescription}>Cancel</Button>
               <Button
                 onClick={handleSavePrescription}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
                 disabled={activePrescription.length === 0}
+                loading={isSavingPrescription}
+                loadingText="Saving Prescription..."
               >
                 Save Prescription ({activePrescription.length})
               </Button>
@@ -2512,7 +2551,7 @@ export function DoctorWorkspacePage() {
             </div>
             <DialogFooter className="flex sm:justify-between items-center gap-2">
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={handlePrintPrescription} className="text-indigo-600 border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">
+                <Button variant="outline" size="sm" onClick={handlePrintPrescription} loading={isPrintingRx} loadingText="Opening..." className="text-indigo-600 border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">
                   <Printer className="h-4 w-4 mr-1.5" /> Print Prescription
                 </Button>
                 <WhatsAppActionButton
@@ -2704,6 +2743,8 @@ export function DoctorWorkspacePage() {
                         variant="outline"
                         size="sm"
                         onClick={handleDownloadInvoice}
+                        loading={isDownloadingInvoice}
+                        loadingText="Generating Invoice..."
                         className="w-full h-8 bg-blue-50/70 hover:bg-blue-100/80 border-blue-200 text-blue-700 font-medium text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5 text-blue-600" />
@@ -2743,8 +2784,13 @@ export function DoctorWorkspacePage() {
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setCompleteModalOpen(false)}>Cancel</Button>
-              <Button onClick={() => handleComplete()} className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium">
+              <Button variant="outline" onClick={() => setCompleteModalOpen(false)} disabled={isCompletingVisit}>Cancel</Button>
+              <Button
+                onClick={() => handleComplete()}
+                loading={isCompletingVisit}
+                loadingText={paymentOwner === 'DOCTOR' ? 'Completing...' : 'Completing Visit...'}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
+              >
                 {paymentOwner === 'DOCTOR' ? 'Complete & Collect Payment' : 'Complete Consultation'}
               </Button>
             </DialogFooter>
@@ -2817,6 +2863,8 @@ export function DoctorWorkspacePage() {
                     variant="outline"
                     size="sm"
                     onClick={handleDownloadInvoice}
+                    loading={isDownloadingInvoice}
+                    loadingText="Generating..."
                     className="flex-1 h-8 bg-white border-blue-300 text-blue-700 hover:bg-blue-50 font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5 text-blue-600" />
@@ -2881,10 +2929,12 @@ export function DoctorWorkspacePage() {
               <Button
                 size="sm"
                 onClick={handleConfirmDoctorPayment}
-                disabled={isProcessingPayment || !doctorPaymentMethod || !doctorPaymentAmount}
+                disabled={!doctorPaymentMethod || !doctorPaymentAmount}
+                loading={isProcessingPayment}
+                loadingText="Processing..."
                 className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
               >
-                {isProcessingPayment ? 'Processing...' : 'Confirm & Record Payment'}
+                Confirm & Record Payment
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -2915,8 +2965,8 @@ export function DoctorWorkspacePage() {
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setTransferModalOpen(false)}>Cancel</Button>
-              <Button onClick={handleTransfer} disabled={!transferDoctorId}>Transfer Patient</Button>
+              <Button variant="outline" onClick={() => setTransferModalOpen(false)} disabled={isTransferring}>Cancel</Button>
+              <Button onClick={handleTransfer} disabled={!transferDoctorId} loading={isTransferring} loadingText="Transferring...">Transfer Patient</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

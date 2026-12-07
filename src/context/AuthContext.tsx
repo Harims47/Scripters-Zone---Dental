@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { api, ApiError } from '../lib/api';
 import type { ClinicRole, ClinicModule } from '../lib/role-config';
 import { ROLE_CONFIG } from '../lib/role-config';
+import toast from 'react-hot-toast';
 
 export interface SafeUser {
   id: string;
@@ -70,6 +71,29 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<SafeUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const currentUserRef = useRef<SafeUser | null>(null);
+  const expiryToastCooldownRef = useRef<number>(0);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  // Automatically log out open tabs if backend reports 401 (expired or revoked JWT)
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      if (!currentUserRef.current) return;
+      currentUserRef.current = null;
+      setCurrentUser(null);
+      const now = Date.now();
+      if (now - expiryToastCooldownRef.current > 5000) {
+        expiryToastCooldownRef.current = now;
+        toast.error('Your session has expired. Please log in again.');
+      }
+    };
+
+    window.addEventListener('dental:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('dental:unauthorized', handleUnauthorized);
+  }, []);
 
   const refreshSession = async () => {
     try {

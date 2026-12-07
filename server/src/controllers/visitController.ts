@@ -115,11 +115,11 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
 
       const reasonForVisit = req.body.reasonForVisit || appointment.type || appointment.notes || 'General Consultation';
 
-      // Create Visit linked to Appointment
+      // Create Visit linked to Appointment (allot token only; doctor assigned later at Reception)
       const visit = await tx.visit.create({
         data: {
           patientId: appointment.patientId,
-          doctorId: appointment.providerId || null,
+          doctorId: null,
           appointmentId: appointment.id,
           reasonForVisit,
           status: 'WAITING',
@@ -127,7 +127,7 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
           queueEntry: {
             create: {
               patientId: appointment.patientId,
-              assignedDoctorId: appointment.providerId || null,
+              assignedDoctorId: null,
               position,
               status: 'Waiting',
               priority: false,

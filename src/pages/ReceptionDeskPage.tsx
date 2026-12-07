@@ -55,7 +55,11 @@ function isVisitOnDate(v: any, targetDate: string): boolean {
 }
 
 export function ReceptionDeskPage() {
-  const { queue, visits, patients, staff, refreshClinicOperations, startVisit, updateVisit, assignDoctor, addAppointment, addPatient, updatePatient, prescriptions, dispensings, completeDispensing, recordPayment, medicines, payments, cancelVisit, consultations, transferVisitsToNextDay } = useClinicContext();
+  const { queue, visits, patients, appointments, staff, refreshClinicOperations, startVisit, updateVisit, assignDoctor, addAppointment, addPatient, updatePatient, confirmAppointmentArrival, prescriptions, dispensings, completeDispensing, recordPayment, medicines, payments, cancelVisit, consultations, transferVisitsToNextDay } = useClinicContext();
+
+  const [checkingInApptId, setCheckingInApptId] = useState<string | null>(null);
+  const [isAwaitingCheckInOpen, setIsAwaitingCheckInOpen] = useState(false);
+  const [awaitingCheckInSearch, setAwaitingCheckInSearch] = useState('');
 
   // Selected Queue Date (defaults to today)
   const todayStr = new Date().toISOString().split('T')[0];
@@ -93,6 +97,9 @@ export function ReceptionDeskPage() {
   const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
   const [isSavingPatientEdit, setIsSavingPatientEdit] = useState(false);
   const [isSubmittingRegister, setIsSubmittingRegister] = useState(false);
+  const [isAssigningDoctor, setIsAssigningDoctor] = useState(false);
+  const [isDispensing, setIsDispensing] = useState(false);
+  const [printingDocKey, setPrintingDocKey] = useState<string | null>(null);
 
 
   const [regType, setRegType] = useState<'walk-in' | 'appointment'>('walk-in');
@@ -541,6 +548,51 @@ export function ReceptionDeskPage() {
     return data;
   }, [queue, visits, patients, doctors, staff, payments, search, stageFilter, visitTypeFilter, selectedDate, todayStr]);
 
+  // Scheduled appointments for today awaiting Check-In to receive a token
+  const todayPendingAppointments = useMemo(() => {
+    if (selectedDate !== todayStr) return [];
+    const linkedVisitApptIds = new Set(visits.map(v => v.appointmentId).filter(Boolean));
+    return appointments
+      .filter((a: any) => {
+        const cleanDate = String(a.date || '').split('T')[0].split(' ')[0];
+        return (
+          a.source !== 'CLINICAL_SITTING' &&
+          cleanDate === todayStr &&
+          a.status === 'Scheduled' &&
+          !linkedVisitApptIds.has(a.id)
+        );
+      })
+      .sort((a: any, b: any) => String(a.time || '').localeCompare(String(b.time || '')));
+  }, [appointments, visits, selectedDate, todayStr]);
+
+  const filteredPendingAppointments = useMemo(() => {
+    const q = awaitingCheckInSearch.trim().toLowerCase();
+    if (!q) return todayPendingAppointments;
+    return todayPendingAppointments.filter((a: any) => {
+      const name = String(a.patientName || '').toLowerCase();
+      const phone = String(a.patientPhone || '').toLowerCase();
+      const type = String(a.type || '').toLowerCase();
+      return name.includes(q) || phone.includes(q) || type.includes(q);
+    });
+  }, [todayPendingAppointments, awaitingCheckInSearch]);
+
+  const handleQuickCheckInAppointment = async (appt: any) => {
+    try {
+      setCheckingInApptId(appt.id);
+      const res = await confirmAppointmentArrival(appt.id, appt.type || appt.notes);
+      if (res.success) {
+        await refreshClinicOperations();
+        toast.success(`${appt.patientName || 'Patient'} checked in and token issued!`);
+      } else {
+        toast.error(res.error || 'Failed to check in appointment');
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to check in appointment');
+    } finally {
+      setCheckingInApptId(null);
+    }
+  };
+
   const columns: ColumnDef<any>[] = [
     {
       id: 'select',
@@ -867,39 +919,38 @@ export function ReceptionDeskPage() {
       }
     }
 
-    // 3. Register Patient (only if not already created in this draft attempt)
-    if (isNewPatient && !draftPatientId) {
-      const cleanPhone = regData.phone.replace(/\D/g, '');
-      const cleanAltPhone = regData.alternatePhone ? regData.alternatePhone.replace(/\D/g, '') : '';
-      const parsedAge = parseInt(regData.age as string, 10);
-      try {
-        const newPatient = await addPatient({
-          name: regData.name.trim(),
-          phone: cleanPhone,
-          alternatePhone: cleanAltPhone || null,
-          age: parsedAge,
-          gender: regData.gender as any,
-          status: 'Active',
-          address: (regData as any).address || '',
-          photoUrl: (regData as any).photoUrl || ''
-        });
-        finalPatientId = newPatient.id;
-        setDraftPatientId(newPatient.id);
-      } catch (err: any) {
-        const msg = err.response?.data?.details?.[0]?.message || err.response?.data?.error || "Failed to register patient";
-        toast.error(msg);
-        return;
-      }
-    }
-
-    if (!finalPatientId) {
-      toast.error("Please select or register a patient.");
-      return;
-    }
-
-    // 4. Create Visit or Appointment
+    // 3. Register Patient & Create Visit/Appointment
     try {
       setIsSubmittingRegister(true);
+      if (isNewPatient && !draftPatientId) {
+        const cleanPhone = regData.phone.replace(/\D/g, '');
+        const cleanAltPhone = regData.alternatePhone ? regData.alternatePhone.replace(/\D/g, '') : '';
+        const parsedAge = parseInt(regData.age as string, 10);
+        try {
+          const newPatient = await addPatient({
+            name: regData.name.trim(),
+            phone: cleanPhone,
+            alternatePhone: cleanAltPhone || null,
+            age: parsedAge,
+            gender: regData.gender as any,
+            status: 'Active',
+            address: (regData as any).address || '',
+            photoUrl: (regData as any).photoUrl || ''
+          });
+          finalPatientId = newPatient.id;
+          setDraftPatientId(newPatient.id);
+        } catch (err: any) {
+          const msg = err.response?.data?.details?.[0]?.message || err.response?.data?.error || "Failed to register patient";
+          toast.error(msg);
+          return;
+        }
+      }
+
+      if (!finalPatientId) {
+        toast.error("Please select or register a patient.");
+        return;
+      }
+
       let patientDetails = patients.find(p => p.id === finalPatientId);
       if (!patientDetails && isNewPatient) {
         patientDetails = { name: regData.name, phone: regData.phone } as any;
@@ -966,42 +1017,47 @@ export function ReceptionDeskPage() {
   };
 
   const handleAssignDoctor = async () => {
-    if (!confirmAssignData) return;
-    const { queueId, doctorId } = confirmAssignData;
-    const result = await assignDoctor(queueId, doctorId);
-    if (result.success) {
-      const targetQ = queue.find(q => q.id === queueId);
-      const doc = staff.find(d => d.id === doctorId);
-      const patient = patients.find(p => p.id === targetQ?.patientId);
+    if (!confirmAssignData || isAssigningDoctor) return;
+    setIsAssigningDoctor(true);
+    try {
+      const { queueId, doctorId } = confirmAssignData;
+      const result = await assignDoctor(queueId, doctorId);
+      if (result.success) {
+        const targetQ = queue.find(q => q.id === queueId);
+        const doc = staff.find(d => d.id === doctorId);
+        const patient = patients.find(p => p.id === targetQ?.patientId);
 
-      MySwal.fire({
-        title: `<span class="text-2xl font-bold text-slate-800">Doctor Assigned</span>`,
-        html: `
-          <div class="text-left bg-slate-50 p-4 rounded-xl border border-slate-100 mt-2">
-            <div class="grid grid-cols-3 gap-2 text-sm">
-              <div class="text-slate-500 font-medium">Patient</div>
-              <div class="col-span-2 font-semibold text-slate-900">${patient?.name || 'N/A'}</div>
-              <div class="text-slate-500 font-medium">Doctor</div>
-              <div class="col-span-2 font-semibold text-slate-900">${doc?.name || 'N/A'}</div>
+        MySwal.fire({
+          title: `<span class="text-2xl font-bold text-slate-800">Doctor Assigned</span>`,
+          html: `
+            <div class="text-left bg-slate-50 p-4 rounded-xl border border-slate-100 mt-2">
+              <div class="grid grid-cols-3 gap-2 text-sm">
+                <div class="text-slate-500 font-medium">Patient</div>
+                <div class="col-span-2 font-semibold text-slate-900">${patient?.name || 'N/A'}</div>
+                <div class="text-slate-500 font-medium">Doctor</div>
+                <div class="col-span-2 font-semibold text-slate-900">${doc?.name || 'N/A'}</div>
+              </div>
+              <div class="mt-4 pt-3 border-t border-slate-200 text-teal-600 font-medium text-center text-sm">
+                Patient sent to doctor's queue.
+              </div>
             </div>
-            <div class="mt-4 pt-3 border-t border-slate-200 text-teal-600 font-medium text-center text-sm">
-              Patient sent to doctor's queue.
-            </div>
-          </div>
-        `,
-        icon: 'success',
-        confirmButtonText: 'OK',
-        confirmButtonColor: '#0d9488',
-        customClass: {
-          popup: 'rounded-2xl',
-          confirmButton: 'rounded-lg font-semibold px-8 py-2'
-        }
-      });
+          `,
+          icon: 'success',
+          confirmButtonText: 'OK',
+          confirmButtonColor: '#0d9488',
+          customClass: {
+            popup: 'rounded-2xl',
+            confirmButton: 'rounded-lg font-semibold px-8 py-2'
+          }
+        });
 
-      setAssignQueueId(null);
-      setConfirmAssignData(null);
-    } else {
-      toast.error(result.error || 'Failed to assign doctor');
+        setAssignQueueId(null);
+        setConfirmAssignData(null);
+      } else {
+        toast.error(result.error || 'Failed to assign doctor');
+      }
+    } finally {
+      setIsAssigningDoctor(false);
     }
   };
 
@@ -1090,23 +1146,29 @@ export function ReceptionDeskPage() {
       dispensedQuantity: ai.isDispensed ? Number(ai.dispensedQty) : 0
     }));
 
-    const result = await completeDispensing(processVisitId, rx.id, mappedItems);
-    if (result.success) {
-      toast.success('Dispensing completed');
-      const newMedCost = mappedItems.reduce((sum, item) => {
-        const med = medicines.find(m => m.id === item.medicineId);
-        return sum + (item.dispensedQuantity * (med?.unitPrice || 0));
-      }, 0);
-      const visitPayments = payments.filter(p => p.visitId === processVisitId);
-      const totalPaid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
-      const newDue = Math.round((activeProcessVisit?.consultationFee || 0) + (activeProcessVisit?.treatmentFee || 0) + newMedCost);
-      const newBalance = Math.max(0, newDue - totalPaid);
-      isPaymentManuallyEditedRef.current = false;
-      if (newBalance > 0) {
-        setPaymentAmount(newBalance);
+    if (isDispensing) return;
+    setIsDispensing(true);
+    try {
+      const result = await completeDispensing(processVisitId, rx.id, mappedItems);
+      if (result.success) {
+        toast.success('Dispensing completed');
+        const newMedCost = mappedItems.reduce((sum, item) => {
+          const med = medicines.find(m => m.id === item.medicineId);
+          return sum + (item.dispensedQuantity * (med?.unitPrice || 0));
+        }, 0);
+        const visitPayments = payments.filter(p => p.visitId === processVisitId);
+        const totalPaid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
+        const newDue = Math.round((activeProcessVisit?.consultationFee || 0) + (activeProcessVisit?.treatmentFee || 0) + newMedCost);
+        const newBalance = Math.max(0, newDue - totalPaid);
+        isPaymentManuallyEditedRef.current = false;
+        if (newBalance > 0) {
+          setPaymentAmount(newBalance);
+        }
+      } else {
+        toast.error(result.error || 'Failed to complete dispensing');
       }
-    } else {
-      toast.error(result.error || 'Failed to complete dispensing');
+    } finally {
+      setIsDispensing(false);
     }
   };
 
@@ -1204,6 +1266,8 @@ export function ReceptionDeskPage() {
   };
 
   const handlePrintDocument = async (type: 'prescription' | 'receipt' | 'invoice', paymentId?: string) => {
+    const key = paymentId ? `${type}:${paymentId}` : type;
+    setPrintingDocKey(key);
     try {
       const docUrl = paymentId
         ? `${API_BASE_URL}/api/documents/${type}/${processVisitId}?paymentId=${encodeURIComponent(paymentId)}`
@@ -1233,6 +1297,8 @@ export function ReceptionDeskPage() {
     } catch (err: any) {
       console.error(err);
       toast.error(err.message || `Failed to load ${type} document.`);
+    } finally {
+      setPrintingDocKey(null);
     }
   };
 
@@ -1502,6 +1568,36 @@ export function ReceptionDeskPage() {
                   </Select>
                 </>
               }
+              actionSlot={
+                selectedDate === todayStr ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setAwaitingCheckInSearch('');
+                      setIsAwaitingCheckInOpen(true);
+                    }}
+                    className={`h-9 px-3 rounded-lg text-xs font-semibold gap-2 border transition-colors ${
+                      todayPendingAppointments.length > 0
+                        ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    <Calendar className={`w-3.5 h-3.5 ${todayPendingAppointments.length > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
+                    <span>Awaiting Check-In</span>
+                    <Badge
+                      variant="secondary"
+                      className={`px-1.5 py-0 h-5 text-[11px] font-bold ${
+                        todayPendingAppointments.length > 0
+                          ? 'bg-amber-600 text-white hover:bg-amber-600'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {todayPendingAppointments.length}
+                    </Badge>
+                  </Button>
+                ) : undefined
+              }
               exportOptions={{
                 pdf: true,
                 excel: true,
@@ -1572,6 +1668,95 @@ export function ReceptionDeskPage() {
 
         </div>
       </div>
+
+      {/* Today's Appointments Awaiting Check-In Modal */}
+      <Dialog open={isAwaitingCheckInOpen} onOpenChange={setIsAwaitingCheckInOpen}>
+        <DialogContent className="sm:max-w-[680px]">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-slate-900">
+                  Awaiting Check-In ({todayPendingAppointments.length})
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-500 mt-0.5">
+                  Scheduled appointments for today. Click &ldquo;Check In&rdquo; when a patient arrives to allot a Token No.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                value={awaitingCheckInSearch}
+                onChange={(e) => setAwaitingCheckInSearch(e.target.value)}
+                placeholder="Search by patient name, phone number, or visit type..."
+                className="pl-9 h-9 text-sm"
+              />
+            </div>
+
+            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+              <div className="max-h-[52vh] overflow-y-auto divide-y divide-slate-100">
+                {filteredPendingAppointments.length === 0 ? (
+                  <div className="py-10 px-4 text-center text-sm text-slate-500">
+                    {todayPendingAppointments.length === 0
+                      ? 'All scheduled appointments for today have already been checked in.'
+                      : 'No awaiting appointments match your search.'}
+                  </div>
+                ) : (
+                  filteredPendingAppointments.map((appt: any) => (
+                    <div
+                      key={appt.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/80 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-sm text-slate-900 truncate">
+                            {appt.patientName || 'Patient'}
+                          </span>
+                          <Badge variant="outline" className="font-mono text-[11px] bg-slate-50 text-slate-700 border-slate-200">
+                            {appt.time || '10:00'}
+                          </Badge>
+                          {appt.type && (
+                            <Badge variant="secondary" className="text-[11px] bg-teal-50 text-teal-800 hover:bg-teal-50">
+                              {appt.type}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          Phone: <span className="font-mono text-slate-700">{appt.patientPhone || '—'}</span>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={checkingInApptId === appt.id}
+                        onClick={() => handleQuickCheckInAppointment(appt)}
+                        className="h-8 px-3.5 text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold shrink-0"
+                      >
+                        {checkingInApptId === appt.id ? 'Checking In...' : 'Check In'}
+                      </Button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="flex items-center justify-between sm:justify-between gap-2 pt-1">
+            <span className="text-xs text-slate-500">
+              Showing {filteredPendingAppointments.length} of {todayPendingAppointments.length} scheduled
+            </span>
+            <Button type="button" variant="outline" onClick={() => setIsAwaitingCheckInOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Transfer to Next Day Dialog */}
       <Dialog open={isTransferDialogOpen} onOpenChange={open => !open && !isTransferring && setIsTransferDialogOpen(false)}>
@@ -1832,8 +2017,8 @@ export function ReceptionDeskPage() {
             <DialogDescription>Are you sure you want to assign this patient to {confirmAssignData?.doctorName}?</DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
-            <Button variant="outline" onClick={() => setConfirmAssignData(null)}>Cancel</Button>
-            <Button className="bg-teal-600 hover:bg-teal-700" onClick={handleAssignDoctor}>Confirm Assignment</Button>
+            <Button variant="outline" onClick={() => setConfirmAssignData(null)} disabled={isAssigningDoctor}>Cancel</Button>
+            <Button className="bg-teal-600 hover:bg-teal-700" loading={isAssigningDoctor} loadingText="Assigning..." onClick={handleAssignDoctor}>Confirm Assignment</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2160,22 +2345,27 @@ export function ReceptionDeskPage() {
           </div>
 
           <div className="border-t border-slate-200 bg-white p-4 shrink-0 flex items-center justify-end gap-3 shadow-[0_-4px_12px_rgba(0,0,0,0.02)]">
-            <Button variant="outline" onClick={() => {
-              setIsRegisterOpen(false);
-              resetRegistrationForm();
-            }}>
+            <Button
+              variant="outline"
+              disabled={isSubmittingRegister}
+              onClick={() => {
+                setIsRegisterOpen(false);
+                resetRegistrationForm();
+              }}
+            >
               Cancel
             </Button>
             <Button
               onClick={handleRegister}
+              loading={isSubmittingRegister}
+              loadingText="Processing..."
               disabled={
-                isSubmittingRegister ||
                 (isNewPatient && (!regData.name?.trim() || !regData.phone || !regData.age)) ||
                 (regType === 'appointment' && !apptData.date)
               }
               className="bg-teal-600 hover:bg-teal-700"
             >
-              {isSubmittingRegister ? 'Processing...' : regType === 'appointment' ? 'Create Appointment' : 'Register Patient'}
+              {regType === 'appointment' ? 'Create Appointment' : 'Register Patient'}
             </Button>
           </div>
         </SheetContent>
@@ -2644,6 +2834,8 @@ export function ReceptionDeskPage() {
 
                         <Button
                           onClick={handleCompleteDispensing}
+                          loading={isDispensing}
+                          loadingText="Dispensing..."
                           disabled={activeItems.some(item => item.isDispensed && (item.dispensedQty < 1 || item.dispensedQty > item.prescribedQty || item.dispensedQty > item.availableStock))}
                           className="w-full bg-teal-600 hover:bg-teal-700 h-9 font-medium text-sm"
                         >
@@ -2687,6 +2879,8 @@ export function ReceptionDeskPage() {
                                       type="button"
                                       size="sm"
                                       variant="ghost"
+                                      loading={printingDocKey === `receipt:${p.id}`}
+                                      loadingText="Opening..."
                                       onClick={() => handlePrintDocument('receipt', p.id)}
                                       title="Print Receipt for this payment"
                                       className="h-7 px-2 text-teal-600 hover:bg-teal-50 text-xs flex items-center gap-1"
@@ -2898,6 +3092,8 @@ export function ReceptionDeskPage() {
                         <div className="flex gap-2 flex-wrap">
                           <Button
                             variant="outline"
+                            loading={printingDocKey === 'invoice'}
+                            loadingText="Generating..."
                             className="border-slate-300 text-slate-700 hover:bg-slate-50 font-medium shadow-xs"
                             onClick={() => handlePrintDocument('invoice')}
                             title="Print Tax Invoice"
@@ -2907,6 +3103,8 @@ export function ReceptionDeskPage() {
                           </Button>
                           <Button
                             variant="outline"
+                            loading={printingDocKey === 'receipt'}
+                            loadingText="Generating..."
                             className="border-slate-300 text-slate-700 hover:bg-slate-50 font-medium shadow-xs"
                             onClick={() => handlePrintDocument('receipt')}
                             title="Print Payment Receipt"
@@ -2916,6 +3114,8 @@ export function ReceptionDeskPage() {
                           </Button>
                           <Button
                             variant="outline"
+                            loading={printingDocKey === 'prescription'}
+                            loadingText="Generating..."
                             className="border-slate-300 text-slate-700 hover:bg-slate-50 font-medium shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
                             onClick={() => handlePrintDocument('prescription')}
                             disabled={!hasPrescription}

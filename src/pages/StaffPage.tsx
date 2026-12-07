@@ -70,6 +70,9 @@ export function StaffPage() {
 
   // Deactivate dialog state
   const [deactivateId, setDeactivateId] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isDeactivating, setIsDeactivating] = useState(false)
+  const [updatingAttendanceId, setUpdatingAttendanceId] = useState<string | null>(null)
 
   const handleOpenCreate = () => {
     const defaultRole: ClinicRole = 'Duty Doctor'
@@ -127,6 +130,7 @@ export function StaffPage() {
     }
 
     try {
+      setIsSaving(true)
       if (drawerMode === 'create') {
         await api.post('/api/staff', itemToSave)
         toast.success('Staff member created successfully.')
@@ -145,12 +149,15 @@ export function StaffPage() {
     } catch (error: any) {
       console.error(error)
       toast.error(error.message || "Failed to save staff member")
+    } finally {
+      setIsSaving(false)
     }
   }
 
   const handleConfirmDeactivate = async () => {
     if (deactivateId) {
       try {
+        setIsDeactivating(true)
         await api.put(`/api/staff/${deactivateId}/status`, { status: 'Inactive' })
         await reloadStaff()
         await fetchStaff(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterRole)
@@ -159,18 +166,23 @@ export function StaffPage() {
       } catch (error: any) {
         console.error(error)
         toast.error(error.message || "Failed to deactivate staff")
+      } finally {
+        setIsDeactivating(false)
       }
     }
   }
 
   const handleAttendanceChange = async (id: string, attendance: string) => {
     try {
+      setUpdatingAttendanceId(id)
       await updateStaffAttendance(id, attendance);
       toast.success("Attendance updated");
       await fetchStaff(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterRole);
     } catch (error: any) {
       console.error(error);
       toast.error(error.message || "Failed to update attendance");
+    } finally {
+      setUpdatingAttendanceId(null)
     }
   };
 
@@ -218,7 +230,7 @@ export function StaffPage() {
           <Select
             value={row.original.attendance || 'Present'}
             onValueChange={(val) => handleAttendanceChange(row.original.id, val)}
-            disabled={!canEditAttendance}
+            disabled={!canEditAttendance || updatingAttendanceId === row.original.id}
           >
             <SelectTrigger className="h-8 w-32 border-slate-200" title={!canEditAttendance ? "Only Head Doctor can change attendance" : undefined}>
               <SelectValue />
@@ -348,8 +360,8 @@ export function StaffPage() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0 mt-4">
-            <Button variant="outline" onClick={() => setDeactivateId(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleConfirmDeactivate}>Deactivate Staff</Button>
+            <Button variant="outline" onClick={() => setDeactivateId(null)} disabled={isDeactivating}>Cancel</Button>
+            <Button variant="destructive" onClick={handleConfirmDeactivate} loading={isDeactivating} loadingText="Deactivating...">Deactivate Staff</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -531,11 +543,13 @@ export function StaffPage() {
               </DrawerFooterActions>
             ) : (
               <DrawerFooterActions>
-                <Button variant="outline" onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto bg-white">Cancel</Button>
+                <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isSaving} className="w-full sm:w-auto bg-white">Cancel</Button>
                 <Button
                   className="w-full sm:w-auto"
                   onClick={handleSave}
                   disabled={!activeItem.name}
+                  loading={isSaving}
+                  loadingText={isCreating ? 'Saving Staff...' : 'Updating...'}
                 >
                   {isCreating ? 'Save Staff Member' : 'Save Changes'}
                 </Button>

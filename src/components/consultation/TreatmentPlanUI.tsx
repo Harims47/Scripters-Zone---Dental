@@ -184,6 +184,10 @@ export function TreatmentPlanUI({
   const [catalog, setCatalog] = useState<TreatmentCatalog[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
+  const [completingItemId, setCompletingItemId] = useState<string | null>(null);
+  const [isCommitting, setIsCommitting] = useState(false);
+  const [isRollingBack, setIsRollingBack] = useState(false);
   const [localTreatmentFee, setLocalTreatmentFee] = useState<string>(
     treatmentFee !== undefined ? String(treatmentFee) : '0'
   );
@@ -615,6 +619,7 @@ export function TreatmentPlanUI({
 
   const handleMarkCompleted = async (itemId: string) => {
     setSaving(true);
+    setCompletingItemId(itemId);
     try {
       const res = await api.patch<TreatmentPlanItem>(
         `/api/patients/${patientId}/treatment-plan/items/${itemId}`,
@@ -636,12 +641,14 @@ export function TreatmentPlanUI({
       alert('Failed to update status. Verify ownership and authorization.');
     } finally {
       setSaving(false);
+      setCompletingItemId(null);
     }
   };
 
   const handleDelete = async (itemId: string) => {
     if (!confirm('Are you sure you want to remove this treatment item?')) return;
     setSaving(true);
+    setDeletingItemId(itemId);
     try {
       await api.delete(`/api/patients/${patientId}/treatment-plan/items/${itemId}`);
       sessionCreatedItemIds.current = sessionCreatedItemIds.current.filter((id) => id !== itemId);
@@ -661,6 +668,7 @@ export function TreatmentPlanUI({
       alert('Failed to delete treatment procedure.');
     } finally {
       setSaving(false);
+      setDeletingItemId(null);
     }
   };
 
@@ -1368,13 +1376,21 @@ export function TreatmentPlanUI({
               onClick={handleAddOrUpdate}
             >
               {saving ? (
-                <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                <>
+                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                  {editingItem ? 'Saving Changes...' : 'Adding to Plan...'}
+                </>
               ) : editingItem ? (
-                <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                <>
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                  Save Changes
+                </>
               ) : (
-                <Plus className="w-4 h-4 mr-1.5" />
+                <>
+                  <Plus className="w-4 h-4 mr-1.5" />
+                  Add to Plan
+                </>
               )}
-              {editingItem ? 'Save Changes' : 'Add to Plan'}
             </Button>
           </div>
 
@@ -1544,6 +1560,8 @@ export function TreatmentPlanUI({
                           <Button
                             variant="ghost"
                             size="icon"
+                            disabled={saving}
+                            loading={deletingItemId === item.id}
                             className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                             onClick={() => handleDelete(item.id)}
                             title="Remove procedure"
@@ -1613,6 +1631,8 @@ export function TreatmentPlanUI({
                         <Button
                           variant="ghost"
                           size="icon"
+                          disabled={saving}
+                          loading={deletingItemId === item.id}
                           className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                           onClick={() => handleDelete(item.id)}
                           title="Remove procedure"
@@ -1695,6 +1715,8 @@ export function TreatmentPlanUI({
                         <Button
                           variant="ghost"
                           size="icon"
+                          disabled={saving}
+                          loading={deletingItemId === item.id}
                           className="h-6 w-6 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                           onClick={() => handleDelete(item.id)}
                           title="Delete procedure"
@@ -1727,6 +1749,8 @@ export function TreatmentPlanUI({
                         variant="outline"
                         className="w-full h-7 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-semibold"
                         disabled={saving}
+                        loading={completingItemId === item.id}
+                        loadingText="Completing..."
                         onClick={() => handleMarkCompleted(item.id)}
                       >
                         <Check className="w-3 h-3 mr-1" /> Complete Today
@@ -1846,16 +1870,27 @@ export function TreatmentPlanUI({
                 <Button
                   type="button"
                   variant="outline"
+                  loading={isRollingBack}
+                  loadingText="Cancelling..."
+                  disabled={isCommitting}
                   className="h-8 px-4 text-xs font-semibold bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
                   onClick={async () => {
-                    await rollback();
-                    if (onCancel) onCancel();
+                    setIsRollingBack(true);
+                    try {
+                      await rollback();
+                      if (onCancel) onCancel();
+                    } finally {
+                      setIsRollingBack(false);
+                    }
                   }}
                 >
                   Cancel
                 </Button>
                 {onDone && (
                   <Button
+                    loading={isCommitting}
+                    loadingText="Saving..."
+                    disabled={isRollingBack || saving}
                     className="h-8 px-5 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
                     onClick={async () => {
                       const feeNum = Number(localTreatmentFee) || 0;
@@ -1871,19 +1906,24 @@ export function TreatmentPlanUI({
                         return;
                       }
 
-                      isConfirmed.current = true;
+                      setIsCommitting(true);
                       try {
-                        await api.post(`/api/patients/${patientId}/treatment-plan/commit-snapshot`);
-                      } catch (e) {
-                        console.error('Failed to commit snapshot:', e);
+                        isConfirmed.current = true;
+                        try {
+                          await api.post(`/api/patients/${patientId}/treatment-plan/commit-snapshot`);
+                        } catch (e) {
+                          console.error('Failed to commit snapshot:', e);
+                        }
+                        sessionCreatedItemIds.current = [];
+                        imagingCommitRef.current();
+                        const finalReason = totalProcedures === 0 ? noProcedureReason.trim() : treatmentZeroReason;
+                        if (!isFeeLocked && onSaveTreatmentFee) {
+                          await onSaveTreatmentFee(feeNum, finalReason);
+                        }
+                        if (onDone) await onDone(totalProcedures === 0 ? noProcedureReason.trim() : undefined, feeNum);
+                      } finally {
+                        setIsCommitting(false);
                       }
-                      sessionCreatedItemIds.current = [];
-                      imagingCommitRef.current();
-                      const finalReason = totalProcedures === 0 ? noProcedureReason.trim() : treatmentZeroReason;
-                      if (!isFeeLocked && onSaveTreatmentFee) {
-                        await onSaveTreatmentFee(feeNum, finalReason);
-                      }
-                      if (onDone) onDone(totalProcedures === 0 ? noProcedureReason.trim() : undefined, feeNum);
                     }}
                   >
                     Done

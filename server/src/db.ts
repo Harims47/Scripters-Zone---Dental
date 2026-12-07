@@ -2,9 +2,11 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import mariadb, { type PoolConnection } from 'mariadb';
 import type { SecureContextOptions } from 'node:tls';
+import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import { requestMonitorStorage } from './services/requestContext';
 dotenv.config();
 dotenv.config({ path: path.resolve(process.cwd(), 'server/.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -234,9 +236,66 @@ const { pool, adapter, config: dbConfig } = createDatabaseAdapter();
 
 export { pool, dbConfig };
 
-export const prisma = new PrismaClient({
+const basePrisma = new PrismaClient({
   adapter,
   log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+});
+
+function formatPrismaErrorDetail(err: any): { dbErrorCode: string; detailMessage: string } {
+  const code = String(
+    err?.code || err?.cause?.code || err?.cause?.errno || err?.name || 'DB_ERROR'
+  );
+  const rawMessage = String(err?.message || 'Database operation failed');
+  const condensed = rawMessage.replace(/\s+/g, ' ').trim();
+  const metaPart = err?.meta ? ` | meta: ${JSON.stringify(err.meta)}` : '';
+  return {
+    dbErrorCode: code.slice(0, 80),
+    detailMessage: `${condensed}${metaPart}`.slice(0, 3500),
+  };
+}
+
+export const prisma = basePrisma.$extends({
+  query: {
+    $allModels: {
+      async $allOperations({ model, operation, args, query }) {
+        try {
+          return await query(args);
+        } catch (err: any) {
+          if (model !== 'SystemErrorLog') {
+            const { dbErrorCode, detailMessage } = formatPrismaErrorDetail(err);
+            const store = requestMonitorStorage.getStore();
+            if (store) {
+              store.lastDbError = {
+                tableName: model,
+                operation,
+                dbErrorCode,
+                detailMessage,
+                stackTrace: err?.stack || null,
+              };
+            } else {
+              // Background / non-HTTP DB error (e.g., QueueRunner, StartupSync, Cron)
+              const errCode = `ERR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+              void basePrisma.systemErrorLog
+                .create({
+                  data: {
+                    errorCode: errCode,
+                    source: 'DATABASE',
+                    severity: 'CRITICAL',
+                    tableName: model,
+                    operation,
+                    dbErrorCode,
+                    errorMessage: detailMessage,
+                    stackTrace: err?.stack ? String(err.stack).slice(0, 8000) : null,
+                  },
+                })
+                .catch(() => {});
+            }
+          }
+          throw err;
+        }
+      },
+    },
+  },
 });
 
 export interface DatabaseProbeResult {
@@ -422,6 +481,41 @@ export function syncDatabaseSchema(): Promise<void> {
     await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `deliveredBy` VARCHAR(191) NULL', 'LabRequest.deliveredBy');
     await safeExecute('ALTER TABLE `LabRequest` ADD COLUMN `deliveryPhone` VARCHAR(191) NULL', 'LabRequest.deliveryPhone');
     await safeExecute('ALTER TABLE `LabRequest` MODIFY COLUMN `sentDate` DATETIME(3) NULL', 'LabRequest.sentDate nullable');
+
+    // 7b. Create SystemErrorLog table for 100% in-house error & failed-API monitoring
+    await safeExecute(
+      `CREATE TABLE IF NOT EXISTS \`SystemErrorLog\` (
+        \`id\` VARCHAR(191) NOT NULL,
+        \`errorCode\` VARCHAR(191) NOT NULL,
+        \`source\` VARCHAR(191) NOT NULL DEFAULT 'BACKEND',
+        \`severity\` VARCHAR(191) NOT NULL DEFAULT 'ERROR',
+        \`method\` VARCHAR(191) NULL,
+        \`path\` VARCHAR(191) NULL,
+        \`statusCode\` INTEGER NULL,
+        \`tableName\` VARCHAR(191) NULL,
+        \`operation\` VARCHAR(191) NULL,
+        \`dbErrorCode\` VARCHAR(191) NULL,
+        \`userId\` VARCHAR(191) NULL,
+        \`username\` VARCHAR(191) NULL,
+        \`userRole\` VARCHAR(191) NULL,
+        \`errorMessage\` TEXT NOT NULL,
+        \`stackTrace\` TEXT NULL,
+        \`requestSummary\` TEXT NULL,
+        \`resolved\` TINYINT(1) NOT NULL DEFAULT 0,
+        \`resolvedAt\` DATETIME(3) NULL,
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        INDEX \`SystemErrorLog_createdAt_idx\`(\`createdAt\`),
+        INDEX \`SystemErrorLog_severity_idx\`(\`severity\`),
+        INDEX \`SystemErrorLog_resolved_idx\`(\`resolved\`),
+        INDEX \`SystemErrorLog_errorCode_idx\`(\`errorCode\`),
+        INDEX \`SystemErrorLog_tableName_idx\`(\`tableName\`),
+        PRIMARY KEY (\`id\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+      'SystemErrorLog table'
+    );
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `tableName` VARCHAR(191) NULL', 'SystemErrorLog.tableName');
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `operation` VARCHAR(191) NULL', 'SystemErrorLog.operation');
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `dbErrorCode` VARCHAR(191) NULL', 'SystemErrorLog.dbErrorCode');
 
     // 8. Ensure master treatment procedures (POST & CORE + RCT, etc.) exist in TreatmentCatalog
     try {

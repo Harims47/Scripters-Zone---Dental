@@ -24,6 +24,8 @@ export function PartialPaymentAlertsPage() {
   const [paymentAmount, setPaymentAmount] = useState<number | ''>('');
   const [activeMethod, setActiveMethod] = useState<'Cash' | 'GPay' | 'Credit Card' | 'Debit Card'>('Cash');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isPrintingReceipt, setIsPrintingReceipt] = useState(false);
+  const [printingPaymentId, setPrintingPaymentId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [overdueFilter, setOverdueFilter] = useState('all');
 
@@ -499,9 +501,12 @@ export function PartialPaymentAlertsPage() {
                     type="button"
                     size="sm"
                     variant="outline"
+                    loading={isPrintingReceipt}
+                    loadingText="Generating..."
                     className="h-7 text-xs border-teal-600 text-teal-700 hover:bg-teal-50 flex items-center gap-1"
                     onClick={async () => {
                       try {
+                        setIsPrintingReceipt(true);
                         const response = await fetch(`${API_BASE_URL}/api/documents/receipt/${viewDetailsAlert.visitId}`, {
                           method: 'GET',
                           credentials: 'include'
@@ -514,6 +519,8 @@ export function PartialPaymentAlertsPage() {
                         toast.success('Receipt opened for printing');
                       } catch (err) {
                         toast.error('Could not generate receipt PDF');
+                      } finally {
+                        setIsPrintingReceipt(false);
                       }
                     }}
                   >
@@ -541,10 +548,13 @@ export function PartialPaymentAlertsPage() {
                         <Button
                           size="sm"
                           variant="ghost"
+                          loading={printingPaymentId === p.id}
+                          loadingText="Opening..."
                           className="h-6 px-1.5 text-teal-600 hover:bg-teal-50 text-[11px] flex items-center gap-1"
                           title="Print receipt for this payment"
                           onClick={async () => {
                             try {
+                              setPrintingPaymentId(p.id);
                               const response = await fetch(`${API_BASE_URL}/api/documents/receipt/${viewDetailsAlert.visitId}?paymentId=${encodeURIComponent(p.id)}`, {
                                 method: 'GET',
                                 credentials: 'include'
@@ -556,6 +566,8 @@ export function PartialPaymentAlertsPage() {
                               setTimeout(() => window.URL.revokeObjectURL(url), 1000);
                             } catch (err) {
                               toast.error('Could not generate receipt PDF');
+                            } finally {
+                              setPrintingPaymentId(null);
                             }
                           }}
                         >

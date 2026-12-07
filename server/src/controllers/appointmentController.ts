@@ -148,29 +148,18 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       v.status === 'COMPLETED' && (v.doctorId || v.consultation?.doctorId || v.queueEntry?.assignedDoctorId)
     );
 
-    const fallbackVisit = linkedVisit || sameDateVisit || completedVisitWithDoctor || pt?.visits?.[0];
+    const activeVisit = linkedVisit || sameDateVisit || null;
 
     const resolvedDoctorId =
       a.providerId ||
-      linkedVisit?.doctorId ||
-      linkedVisit?.consultation?.doctorId ||
-      linkedVisit?.queueEntry?.assignedDoctorId ||
-      sameDateVisit?.doctorId ||
-      sameDateVisit?.consultation?.doctorId ||
-      sameDateVisit?.queueEntry?.assignedDoctorId ||
-      fallbackVisit?.doctorId ||
-      fallbackVisit?.consultation?.doctorId ||
-      fallbackVisit?.queueEntry?.assignedDoctorId ||
-      completedVisitWithDoctor?.doctorId ||
-      completedVisitWithDoctor?.consultation?.doctorId ||
-      completedVisitWithDoctor?.queueEntry?.assignedDoctorId ||
+      activeVisit?.doctorId ||
+      activeVisit?.consultation?.doctorId ||
+      activeVisit?.queueEntry?.assignedDoctorId ||
       null;
 
     const doc = resolvedDoctorId ? staffMap.get(resolvedDoctorId) : null;
     const isVisitCompleted =
-      linkedVisit?.status === 'COMPLETED' ||
-      sameDateVisit?.status === 'COMPLETED' ||
-      fallbackVisit?.status === 'COMPLETED' ||
+      activeVisit?.status === 'COMPLETED' ||
       a.status === 'Completed';
     const computedStatus = isVisitCompleted ? 'Completed' : (a.status || 'Scheduled');
 
@@ -188,9 +177,9 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       }
     }
 
-    // Self-heal appointment.providerId in DB if missing so database remains consistent
+    // Only self-heal appointment.providerId for completed/active linked visits, never overwrite unassigned Scheduled appointments
     const healDoctorId = resolvedDoctorId || (isVisitCompleted ? staffList.find(s => ['Head Doctor', 'Duty Doctor'].includes(s.role))?.id : null);
-    if (!a.providerId && healDoctorId) {
+    if (!a.providerId && healDoctorId && a.status !== 'Scheduled') {
       prisma.appointment.update({
         where: { id: a.id },
         data: { providerId: healDoctorId }

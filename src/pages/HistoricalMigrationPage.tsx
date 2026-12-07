@@ -46,6 +46,7 @@ export const HistoricalMigrationPage: React.FC = () => {
 
   // Import summary state
   const [importSummary, setImportSummary] = useState<any | null>(null);
+  const [importingBatchId, setImportingBatchId] = useState<string | null>(null);
 
   const isHeadDoctor = currentUser?.role === 'Head Doctor';
 
@@ -96,6 +97,7 @@ export const HistoricalMigrationPage: React.FC = () => {
     if (!confirmImport) return;
 
     try {
+      setImportingBatchId(batch.id);
       const summary = await api.post<any>(`/api/historical-migration/batches/${batch.id}/import`);
       setImportSummary(summary);
       fetchBatches();
@@ -104,6 +106,8 @@ export const HistoricalMigrationPage: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(err.message || 'Import error');
+    } finally {
+      setImportingBatchId(null);
     }
   };
 
@@ -278,6 +282,8 @@ export const HistoricalMigrationPage: React.FC = () => {
                         {batch.approvedRecords > 0 && batch.status !== 'COMPLETED' && (
                           <Button
                             size="sm"
+                            loading={importingBatchId === batch.id}
+                            loadingText="Importing..."
                             onClick={() => handleImportBatch(batch.id)}
                             className="h-8 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white"
                           >

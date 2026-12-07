@@ -151,6 +151,7 @@ export function LabPage() {
     receivedNotes: ''
   });
   const [savingReceive, setSavingReceive] = useState(false);
+  const [deletingLabId, setDeletingLabId] = useState<string | null>(null);
 
   // Fetch labs and requests
   const fetchData = async () => {
@@ -367,12 +368,15 @@ export function LabPage() {
     if (!confirmed) return;
 
     try {
+      setDeletingLabId(lab.id);
       await api.delete(`/api/labs/${lab.id}`);
       toast.success('Lab removed successfully');
       fetchData();
     } catch (err: any) {
       console.error("Failed to delete lab:", err);
       toast.error((err as any)?.data?.error || err?.message || "Failed to delete lab");
+    } finally {
+      setDeletingLabId(null);
     }
   };
 
@@ -743,6 +747,7 @@ export function LabPage() {
                       variant="ghost"
                       size="icon"
                       onClick={(e) => handleDeleteLab(lab, e)}
+                      loading={deletingLabId === lab.id}
                       className="h-8 w-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                       title="Remove Lab"
                     >

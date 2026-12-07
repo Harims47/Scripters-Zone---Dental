@@ -22,7 +22,7 @@ export function BillingPage() {
   const isReceptionist = currentUser?.role === 'Receptionist'
   const [searchParams] = useSearchParams()
   const urlPatientId = searchParams.get('patientId')
-  
+
   const { medicines, completeDispensing, recordPayment } = useClinicContext()
 
   const [billingVisits, setBillingVisits] = useState<any[]>([])
@@ -97,7 +97,7 @@ export function BillingPage() {
       const items: DispensingItem[] = rx && rx.items ? rx.items.map((ri: any, idx: number) => {
         const med = medicines.find(m => m.id === ri.medicineId)
         const dItem = disp?.items?.find((di: any) => di.medicineId === ri.medicineId)
-        
+
         return {
           id: `i${idx}`,
           medicineId: ri.medicineId,
@@ -136,14 +136,17 @@ export function BillingPage() {
 
   const [selectedRow, setSelectedRow] = useState<any | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  
+
   // Dispensing State
   const [activeItems, setActiveItems] = useState<DispensingItem[]>([])
   const [dispenseError, setDispenseError] = useState<string | null>(null)
-  
+
   // Payment State
   const [activeMethod, setActiveMethod] = useState<PaymentMethod>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
+  const [isDispensing, setIsDispensing] = useState(false)
+  const [isCollectingPayment, setIsCollectingPayment] = useState(false)
+  const [printingDocType, setPrintingDocType] = useState<string | null>(null)
 
   useEffect(() => {
     if (urlPatientId) setSearch(urlPatientId)
@@ -163,43 +166,55 @@ export function BillingPage() {
   }
 
   const handleCompleteDispensing = async () => {
-    if (selectedRow) {
+    if (selectedRow && !isDispensing) {
       setDispenseError(null)
-      const mappedItems = activeItems.map(item => ({
-        medicineId: item.medicineId,
-        prescribedQuantity: item.prescribedQty,
-        dispensedQuantity: item.dispensedQty
-      }))
+      setIsDispensing(true)
+      try {
+        const mappedItems = activeItems.map(item => ({
+          medicineId: item.medicineId,
+          prescribedQuantity: item.prescribedQty,
+          dispensedQuantity: item.dispensedQty
+        }))
 
-      const result = await completeDispensing(selectedRow.visitId, selectedRow.prescriptionId, mappedItems)
-      
-      if (result.success) {
-        // Optimistically update the selected row state so the UI transitions smoothly
-        setSelectedRow((prev: any) => ({ ...prev, dispensingStatus: 'Dispensed', action: 'Collect Payment' }))
-        fetchBilling(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, statusFilter)
-      } else {
-        setDispenseError(result.error || 'Failed to dispense')
+        const result = await completeDispensing(selectedRow.visitId, selectedRow.prescriptionId, mappedItems)
+
+        if (result.success) {
+          // Optimistically update the selected row state so the UI transitions smoothly
+          setSelectedRow((prev: any) => ({ ...prev, dispensingStatus: 'Dispensed', action: 'Collect Payment' }))
+          fetchBilling(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, statusFilter)
+        } else {
+          setDispenseError(result.error || 'Failed to dispense')
+        }
+      } finally {
+        setIsDispensing(false)
       }
     }
   }
 
   const handleCollectPayment = async () => {
     if (selectedRow && activeMethod) {
+      if (isCollectingPayment) return
       setPaymentError(null)
-      const res = await recordPayment(selectedRow.visitId, Number(selectedRow.amount) || 0, activeMethod)
-      if (res.success) {
-        await fetchBilling(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, statusFilter)
-        setSelectedRow((prev: any) => ({ ...prev, paymentStatus: 'Paid', action: 'View' }))
-      } else {
-        setPaymentError(res.error || 'Payment failed')
+      setIsCollectingPayment(true)
+      try {
+        const res = await recordPayment(selectedRow.visitId, Number(selectedRow.amount) || 0, activeMethod)
+        if (res.success) {
+          await fetchBilling(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, statusFilter)
+          setSelectedRow((prev: any) => ({ ...prev, paymentStatus: 'Paid', action: 'View' }))
+        } else {
+          setPaymentError(res.error || 'Payment failed')
+        }
+      } finally {
+        setIsCollectingPayment(false)
       }
     } else {
-       setPaymentError('Please select a valid payment method.')
+      setPaymentError('Please select a valid payment method.')
     }
   }
 
   const handlePrintDocument = async (type: 'prescription' | 'receipt' | 'invoice') => {
     if (!selectedRow) return;
+    setPrintingDocType(type);
     try {
       const response = await fetch(`${API_BASE_URL}/api/documents/${type}/${selectedRow.visitId}`, {
         method: 'GET',
@@ -209,7 +224,7 @@ export function BillingPage() {
         const errData = await response.json().catch(() => ({}));
         throw new Error(errData.error || `Failed to print ${type}`);
       }
-      
+
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       window.open(url, '_blank');
@@ -217,6 +232,8 @@ export function BillingPage() {
     } catch (err: any) {
       console.error(err);
       alert(err.message || `Failed to load ${type} document. Please ensure you are authorized.`);
+    } finally {
+      setPrintingDocType(null);
     }
   };
 
@@ -265,7 +282,7 @@ export function BillingPage() {
         return (
           <div className="flex justify-end pr-4 gap-2">
             {isComplete ? (
-              <Button 
+              <Button
                 size="icon"
                 onClick={(e) => { e.stopPropagation(); handleOpenDrawer(row.original); }}
                 className="h-8 w-8 shadow-sm bg-slate-800 hover:bg-slate-900 text-white rounded-lg"
@@ -274,8 +291,8 @@ export function BillingPage() {
                 <Eye className="w-4 h-4" />
               </Button>
             ) : (
-              <Button 
-                variant="default" 
+              <Button
+                variant="default"
                 size="sm"
                 onClick={(e) => { e.stopPropagation(); handleOpenDrawer(row.original); }}
                 className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 shadow-sm"
@@ -296,7 +313,7 @@ export function BillingPage() {
 
   return (
     <div className="h-full flex flex-col gap-6 max-w-[1400px] mx-auto pb-8">
-      
+
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Billing</h1>
@@ -308,7 +325,7 @@ export function BillingPage() {
         onSearchChange={setSearch}
         searchPlaceholder="Search patient or ID..."
         filterSlot={
-          <select 
+          <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
             className="flex h-9 w-[150px] items-center justify-between rounded-xl border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background focus:outline-none focus:ring-1 focus:ring-teal-500"
@@ -318,9 +335,9 @@ export function BillingPage() {
             <option value="completed">Completed</option>
           </select>
         }
-        exportOptions={{ 
-          pdf: true, 
-          excel: true, 
+        exportOptions={{
+          pdf: true,
+          excel: true,
           csv: true,
           onExport: (format) => {
             const query = new URLSearchParams({
@@ -335,8 +352,8 @@ export function BillingPage() {
 
       {/* Data Table */}
       <div className="bg-white rounded-2xl border border-slate-100/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] overflow-hidden flex-1">
-        <DataTable 
-          columns={columns} 
+        <DataTable
+          columns={columns}
           data={billingData}
           onRowClick={handleOpenDrawer}
           loading={isLoading}
@@ -353,16 +370,16 @@ export function BillingPage() {
           }}
           emptyState={
             search !== '' ? (
-              <DataTableEmpty 
-                icon={Search} 
-                title="No billing items found" 
+              <DataTableEmpty
+                icon={Search}
+                title="No billing items found"
                 description={`There are no records matching "${search}".`}
               />
             ) : (
-              <DataTableEmpty 
+              <DataTableEmpty
                 icon={Receipt}
-                title="No billing items" 
-                description="Completed visits will appear here when they are ready for billing." 
+                title="No billing items"
+                description="Completed visits will appear here when they are ready for billing."
               />
             )
           }
@@ -401,7 +418,7 @@ export function BillingPage() {
                   </div>
                   <div className="pt-8 flex flex-col gap-3 max-w-sm mx-auto w-full">
                     <div className="flex gap-2">
-                      <Button variant="default" className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => handlePrintDocument('receipt')}>
+                      <Button variant="default" className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" loading={printingDocType === 'receipt'} loadingText="Generating..." onClick={() => handlePrintDocument('receipt')}>
                         <FileText className="w-4 h-4 mr-2" />
                         Print Receipt
                       </Button>
@@ -421,7 +438,7 @@ export function BillingPage() {
                     </div>
                     {selectedRow.prescriptionId && (
                       <div className="flex gap-2">
-                        <Button variant="outline" className="flex-1" onClick={() => handlePrintDocument('prescription')}>
+                        <Button variant="outline" className="flex-1" loading={printingDocType === 'prescription'} loadingText="Generating..." onClick={() => handlePrintDocument('prescription')}>
                           <FileText className="w-4 h-4 mr-2 text-indigo-500" />
                           Print Prescription
                         </Button>
@@ -445,7 +462,7 @@ export function BillingPage() {
               ) : (
                 // ACTIVE WORKSPACE
                 <>
-                  <PatientProfileHeader 
+                  <PatientProfileHeader
                     name={selectedRow.patientName}
                     patientId={selectedRow.patientId}
                     phone={selectedRow.patientPhone}
@@ -464,7 +481,7 @@ export function BillingPage() {
                               Prescription
                             </h3>
                           </div>
-                          
+
                           {dispenseError && (
                             <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-lg text-sm font-medium mb-4">
                               {dispenseError}
@@ -473,10 +490,10 @@ export function BillingPage() {
 
                           <div className="space-y-4 mb-4">
                             {activeItems.map(item => (
-                              <DispensingMedicineItem 
-                                key={item.id} 
-                                item={item} 
-                                onChange={selectedRow.dispensingStatus === 'Pending' ? handleQtyChange : undefined} 
+                              <DispensingMedicineItem
+                                key={item.id}
+                                item={item}
+                                onChange={selectedRow.dispensingStatus === 'Pending' ? handleQtyChange : undefined}
                               />
                             ))}
                           </div>
@@ -486,14 +503,14 @@ export function BillingPage() {
                               <span className="text-sm text-slate-500">
                                 Dispensing: {totalDispensed} / {totalPrescribed} units
                               </span>
-                              <Button size="sm" className="bg-indigo-600 hover:bg-indigo-700" onClick={handleCompleteDispensing}>
+                              <Button size="sm" className="bg-indigo-600 hover:bg-indigo-700" loading={isDispensing} loadingText="Dispensing..." onClick={handleCompleteDispensing}>
                                 Complete Dispensing
                               </Button>
                             </div>
                           ) : (
                             <div className="flex items-center justify-between border-t pt-4 mt-2">
-                               <Badge variant="statusInactive">Dispensed</Badge>
-                               <span className="text-sm text-slate-500">Inventory Deducted</span>
+                              <Badge variant="statusInactive">Dispensed</Badge>
+                              <span className="text-sm text-slate-500">Inventory Deducted</span>
                             </div>
                           )}
                         </DrawerSection>
@@ -537,30 +554,32 @@ export function BillingPage() {
                           <div className="space-y-4">
                             <PaymentMethodSelector value={activeMethod} onChange={setActiveMethod} />
                             <div className="flex justify-end pt-2">
-                              <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={handleCollectPayment}>
+                              <Button className="bg-emerald-600 hover:bg-emerald-700" loading={isCollectingPayment} loadingText="Collecting..." onClick={handleCollectPayment}>
                                 Collect Payment
                               </Button>
                             </div>
                           </div>
                         )}
-                        
+
                         {selectedRow.paymentStatus === 'Pending' && !isDispensingReady && (
-                           <div className="text-sm text-slate-500 bg-slate-50 p-4 rounded-lg border text-center">
-                             Please complete dispensing before collecting payment.
-                           </div>
+                          <div className="text-sm text-slate-500 bg-slate-50 p-4 rounded-lg border text-center">
+                            Please complete dispensing before collecting payment.
+                          </div>
                         )}
 
                       </DrawerSection>
 
                     </div>
                   </div>
-                  
+
                   {/* Fixed Footer */}
                   <div className="bg-white border-t px-6 py-4 flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <Button
                         variant="outline"
                         size="sm"
+                        loading={printingDocType === 'prescription'}
+                        loadingText="Opening..."
                         onClick={() => handlePrintDocument('prescription')}
                         className="text-xs text-slate-700 border-slate-300 hover:bg-slate-50"
                       >
@@ -573,6 +592,8 @@ export function BillingPage() {
                             <Button
                               variant="outline"
                               size="sm"
+                              loading={printingDocType === 'receipt'}
+                              loadingText="Opening..."
                               onClick={() => handlePrintDocument('receipt')}
                               className="text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50"
                             >
@@ -583,6 +604,8 @@ export function BillingPage() {
                           <Button
                             variant="outline"
                             size="sm"
+                            loading={printingDocType === 'invoice'}
+                            loadingText="Opening..."
                             onClick={() => handlePrintDocument('invoice')}
                             className="text-xs text-blue-700 border-blue-300 hover:bg-blue-50"
                           >

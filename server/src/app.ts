@@ -51,14 +51,26 @@ import reimbursementRoutes from './routes/reimbursementRoutes';
 import settingsRoutes from './routes/settingsRoutes';
 import externalAdviceRoutes from './routes/externalAdviceRoutes';
 import labRoutes from './routes/labRoutes';
+import monitoringRoutes from './routes/monitoringRoutes';
+import { responseErrorCaptureMiddleware, pruneOldSystemErrors } from './services/monitoringService';
 import { QueueRunner } from './services/communication/queueRunner';
 import { HistoricalBatchService } from './services/historicalMigration/HistoricalBatchService';
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 
-// Trust reverse proxy (e.g. Render) for accurate client IP in express-rate-limit and secure cookies
+app.disable('x-powered-by');
+
+// Trust reverse proxy (e.g. Render / GoDaddy) for accurate client IP in express-rate-limit and secure cookies
 app.set('trust proxy', 1);
+
+// Security response headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 
 // Middleware
 app.use(express.json({ limit: '50mb' }));
@@ -97,6 +109,9 @@ app.use('/uploads', express.static(getUploadsRootDir(), {
   immutable: true
 }));
 
+// Capture all backend 4xx/5xx failures privately in SystemErrorLog
+app.use(responseErrorCaptureMiddleware);
+
 app.use('/api/auth', authRoutes);
 app.use('/api/patients', patientRoutes);
 app.use('/api/patients', patientHistoryRoutes); // Mounts /:patientId/history
@@ -127,27 +142,22 @@ app.use('/api/reimbursements', reimbursementRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/external-advice', externalAdviceRoutes);
 app.use('/api/labs', labRoutes);
+app.use('/api/monitoring', monitoringRoutes);
 
-// Health & Database Diagnostics Endpoint
+// Public Health & Uptime Probe Endpoint (Zero sensitive DB host/user details exposed)
 app.get('/api/health', async (req, res) => {
   try {
-    const diag = await probeDatabaseConnectivity();
+    await probeDatabaseConnectivity();
     res.json({
       status: 'ok',
+      database: 'connected',
       message: 'DentalCore backend is running',
-      database: {
-        activeDb: diag.activeDb,
-        activeUser: diag.activeUser,
-        host: `${dbConfig.host}:${dbConfig.port}`,
-        tableCount: diag.tableCount,
-        source: dbConfig.source || 'env',
-      },
     });
-  } catch (err: any) {
+  } catch {
     res.status(500).json({
       status: 'error',
-      message: 'DentalCore backend running, but database probe failed',
-      error: err.message,
+      database: 'disconnected',
+      message: 'Service temporarily unavailable',
     });
   }
 });
@@ -218,6 +228,7 @@ async function boot() {
     HistoricalBatchService.recoverStaleMigrationJobs().catch((err) => {
       console.error('Failed to recover stale historical migration jobs:', err.message);
     });
+    pruneOldSystemErrors(true).catch(() => {});
 
     // Ensure master catalogs (19 categories, 17 medicines, 33 treatments) are synced if database is unseeded
     import('./services/catalogSyncService').then(({ syncMasterCatalogs }) => {

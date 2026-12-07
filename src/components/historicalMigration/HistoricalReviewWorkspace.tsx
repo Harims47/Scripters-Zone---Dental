@@ -488,7 +488,8 @@ export const HistoricalReviewWorkspace: React.FC<HistoricalReviewWorkspaceProps>
                 <Button
                   variant="outline"
                   onClick={() => saveCurrentRecord()}
-                  disabled={isSaving}
+                  loading={isSaving}
+                  loadingText="Saving..."
                   className="text-xs"
                 >
                   <Save className="w-3.5 h-3.5 mr-1" /> Save Draft
@@ -496,7 +497,8 @@ export const HistoricalReviewWorkspace: React.FC<HistoricalReviewWorkspaceProps>
 
                 <Button
                   onClick={handleApproveAndNext}
-                  disabled={isSaving}
+                  loading={isSaving}
+                  loadingText="Approving..."
                   className="bg-teal-600 hover:bg-teal-700 text-white font-medium text-xs shadow-xs"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Approve & Next

@@ -73,6 +73,8 @@ export function InventoryPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [adjustmentDialogOpen, setAdjustmentDialogOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [isSavingItem, setIsSavingItem] = useState(false)
+  const [togglingItemId, setTogglingItemId] = useState<string | null>(null)
 
   const [formData, setFormData] = useState({
     itemType: 'MEDICINE' as 'MEDICINE' | 'MATERIAL',
@@ -244,6 +246,7 @@ export function InventoryPage() {
       form: formData.form || (formData.itemType === 'MATERIAL' ? 'Dental Material' : 'Tablet')
     }
     try {
+      setIsSavingItem(true)
       if (drawerMode === 'create') {
         await api.post('/api/inventory', payload);
         toast.success(`${formData.itemType === 'MATERIAL' ? 'Material' : 'Medicine'} added successfully`);
@@ -256,6 +259,8 @@ export function InventoryPage() {
     } catch (e: any) {
       console.error(e);
       toast.error(e.response?.data?.error || e.message || 'Failed to save item');
+    } finally {
+      setIsSavingItem(false)
     }
   }
 
@@ -279,23 +284,29 @@ export function InventoryPage() {
 
   const handleDeactivateItem = async (item: InventoryItem) => {
     try {
+      setTogglingItemId(item.id)
       await api.patch(`/api/inventory/${item.id}/deactivate`)
       toast.success(`${item.name} has been deactivated`)
       fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType)
     } catch (e: any) {
       console.error(e)
       toast.error(e.response?.data?.error || e.message || 'Failed to deactivate item')
+    } finally {
+      setTogglingItemId(null)
     }
   }
 
   const handleReactivateItem = async (item: InventoryItem) => {
     try {
+      setTogglingItemId(item.id)
       await api.patch(`/api/inventory/${item.id}/reactivate`)
       toast.success(`${item.name} has been reactivated`)
       fetchInventory(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterStatus, filterType)
     } catch (e: any) {
       console.error(e)
       toast.error(e.response?.data?.error || e.message || 'Failed to reactivate item')
+    } finally {
+      setTogglingItemId(null)
     }
   }
 
@@ -517,6 +528,7 @@ export function InventoryPage() {
               <Button
                 size="icon"
                 variant="ghost"
+                loading={togglingItemId === item.id}
                 className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md"
                 title="Reactivate medicine"
                 onClick={() => handleReactivateItem(item)}
@@ -530,6 +542,7 @@ export function InventoryPage() {
               <Button
                 size="icon"
                 variant="ghost"
+                loading={togglingItemId === item.id}
                 className="h-7 w-7 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded-md"
                 title="Deactivate medicine"
                 onClick={() => handleDeactivateItem(item)}
@@ -990,8 +1003,8 @@ export function InventoryPage() {
               </Button>
             ) : (
               <>
-                <Button variant="outline" onClick={() => setDrawerOpen(false)} className="w-full sm:w-auto font-medium transition-all hover:bg-slate-50">Cancel</Button>
-                <Button onClick={handleSaveItem} className="w-full sm:w-auto shadow-sm font-medium transition-all hover:shadow-md">{drawerMode === 'create' ? 'Add Item' : 'Save Changes'}</Button>
+                <Button variant="outline" onClick={() => setDrawerOpen(false)} disabled={isSavingItem} className="w-full sm:w-auto font-medium transition-all hover:bg-slate-50">Cancel</Button>
+                <Button onClick={handleSaveItem} loading={isSavingItem} loadingText={drawerMode === 'create' ? 'Adding...' : 'Saving...'} className="w-full sm:w-auto shadow-sm font-medium transition-all hover:shadow-md">{drawerMode === 'create' ? 'Add Item' : 'Save Changes'}</Button>
               </>
             )}
           </DrawerFooterActions>
@@ -1008,8 +1021,8 @@ export function InventoryPage() {
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">
             <DialogClose asChild><Button variant="outline" className="font-medium" disabled={isDeleting}>Cancel</Button></DialogClose>
-            <Button variant="destructive" className="font-medium shadow-sm" disabled={isDeleting} onClick={handleDeleteItem}>
-              {isDeleting ? 'Deleting...' : 'Yes, delete item'}
+            <Button variant="destructive" className="font-medium shadow-sm" loading={isDeleting} loadingText="Deleting..." onClick={handleDeleteItem}>
+              Yes, delete item
             </Button>
           </DialogFooter>
         </DialogContent>

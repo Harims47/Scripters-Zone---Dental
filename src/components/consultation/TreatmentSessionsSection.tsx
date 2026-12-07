@@ -52,6 +52,9 @@ export function TreatmentSessionsSection({
   const [sessionNotes, setSessionNotes] = useState('');
   const [isCompletedCheck, setIsCompletedCheck] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [busySessionId, setBusySessionId] = useState<string | null>(null);
+  const [addingSittingItemId, setAddingSittingItemId] = useState<string | null>(null);
+  const [completingItemId, setCompletingItemId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const items = (plan?.items || []).filter(
@@ -174,6 +177,7 @@ export function TreatmentSessionsSection({
 
   // Quick mark completed
   const handleQuickComplete = async (item: TreatmentPlanItem, session: TreatmentSession) => {
+    setBusySessionId(session.id);
     try {
       const res = await api.post<{ session: TreatmentSession; item: TreatmentPlanItem }>(
         `/api/patients/${patientId}/treatment-plan/items/${item.id}/sessions/${session.id}/complete`,
@@ -194,11 +198,14 @@ export function TreatmentSessionsSection({
     } catch (err: any) {
       console.error(err);
       alert(err.message || 'Failed to mark sitting completed');
+    } finally {
+      setBusySessionId(null);
     }
   };
 
   // Add another sitting to an existing treatment
   const handleAddSitting = async (item: TreatmentPlanItem) => {
+    setAddingSittingItemId(item.id);
     try {
       const nextNum = (item.sessions?.length || 0) + 1;
       const res = await api.post<TreatmentSession>(
@@ -230,6 +237,8 @@ export function TreatmentSessionsSection({
     } catch (err: any) {
       console.error(err);
       alert(err.message || 'Failed to add sitting');
+    } finally {
+      setAddingSittingItemId(null);
     }
   };
 
@@ -238,6 +247,7 @@ export function TreatmentSessionsSection({
     if (!confirm(`Mark overall treatment "${item.catalogItem?.name || 'Procedure'}" as Completed?`)) {
       return;
     }
+    setCompletingItemId(item.id);
     try {
       const res = await api.patch<TreatmentPlanItem>(
         `/api/patients/${patientId}/treatment-plan/items/${item.id}`,
@@ -257,6 +267,8 @@ export function TreatmentSessionsSection({
     } catch (err: any) {
       console.error(err);
       alert(err.message || 'Failed to update treatment status');
+    } finally {
+      setCompletingItemId(null);
     }
   };
 
@@ -334,6 +346,8 @@ export function TreatmentSessionsSection({
                         type="button"
                         size="sm"
                         variant="ghost"
+                        loading={completingItemId === item.id}
+                        loadingText="Completing..."
                         onClick={() => handleMarkOverallComplete(item)}
                         className="h-7 px-2 text-xs text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
                       >
@@ -419,6 +433,8 @@ export function TreatmentSessionsSection({
                             <Button
                               type="button"
                               size="sm"
+                              loading={busySessionId === session.id}
+                              loadingText="Completing..."
                               className="h-6 px-2 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
                               onClick={() => handleQuickComplete(item, session)}
                             >
@@ -448,6 +464,8 @@ export function TreatmentSessionsSection({
                     type="button"
                     size="sm"
                     variant="outline"
+                    loading={addingSittingItemId === item.id}
+                    loadingText="Adding..."
                     className="h-7 text-xs font-semibold text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
                     onClick={() => handleAddSitting(item)}
                   >
@@ -533,9 +551,10 @@ export function TreatmentSessionsSection({
               size="sm"
               className="text-xs font-semibold h-8 bg-slate-900 hover:bg-slate-800 text-white"
               onClick={handleSaveSession}
-              disabled={loading}
+              loading={loading}
+              loadingText="Saving..."
             >
-              {loading ? 'Saving...' : 'Save Sitting'}
+              Save Sitting
             </Button>
           </DialogFooter>
         </DialogContent>
