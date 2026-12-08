@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import type { PaginationMeta } from '../types/domain'
 import { WhatsAppActionButton } from '../components/communication/WhatsAppActionButton'
+import { deriveVisitPaymentStatus, getPaymentStatusBadgeClass } from '../lib/paymentStatus'
 
 export function PaymentPage() {
   const { currentUser } = useAuth()
@@ -85,8 +86,13 @@ export function PaymentPage() {
       const validPayments = (v.payments || []).filter((pay: any) => pay.status === 'Paid' || pay.status === 'Completed')
       const totalPaid = validPayments.reduce((sum: number, pay: any) => sum + (pay.amount || 0), 0)
       const expectedDue = Math.round(v.amountDue ?? ((v.consultationFee || 0) + (v.treatmentFee || 0) + (v.medicineCost || 0)))
-      const isPaid = v.status === 'COMPLETED' || (expectedDue > 0 && (totalPaid >= expectedDue || Math.abs(expectedDue - totalPaid) < 1)) || (expectedDue === 0 && totalPaid > 0)
-      const status = isPaid ? 'Paid' : (totalPaid > 0 ? 'Partial' : 'Pending')
+      const status = deriveVisitPaymentStatus({
+        amountDue: expectedDue,
+        totalPaid,
+        isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
+        isCancelled: v.status === 'CANCELLED',
+        unpaidLabel: 'Pending',
+      })
       const latestPayment = validPayments[validPayments.length - 1] || null
       
       return {
@@ -111,7 +117,7 @@ export function PaymentPage() {
   const handleOpenDrawer = (row: any) => {
     setSelectedRow(row)
     setActiveMethod(row.method)
-    setPaymentState(row.status === 'Paid' ? 'completed' : 'pending')
+    setPaymentState(row.status === 'Paid' || row.status === 'Nil Paid' ? 'completed' : 'pending')
     setErrorMsg(null)
     setDrawerOpen(true)
   }
@@ -158,9 +164,7 @@ export function PaymentPage() {
       accessorKey: "status",
       cell: ({ row }) => {
         const s = row.original.status
-        if (s === 'Pending') return <Badge variant="statusWaiting">{s}</Badge>
-        if (s === 'Paid') return <Badge variant="statusActive">{s}</Badge>
-        return <Badge variant="secondary">{s}</Badge>
+        return <Badge className={getPaymentStatusBadgeClass(s)}>{s}</Badge>
       }
     },
     {
@@ -296,8 +300,12 @@ export function PaymentPage() {
                     <CheckCircle2 className="w-8 h-8" />
                   </div>
                   <div>
-                    <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Payment Received</h2>
-                    <p className="text-emerald-600 mt-1 font-medium">Visit completed.</p>
+                    <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+                      {selectedRow.status === 'Nil Paid' ? 'Nil Paid (₹0)' : 'Payment Received'}
+                    </h2>
+                    <p className="text-emerald-600 mt-1 font-medium">
+                      {selectedRow.status === 'Nil Paid' ? 'Visit completed with ₹0 payable.' : 'Visit completed.'}
+                    </p>
                   </div>
                   <div className="bg-slate-50 p-4 rounded-xl text-left space-y-2 mt-4">
                     <div className="flex justify-between items-center text-sm">

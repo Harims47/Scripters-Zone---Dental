@@ -1,5 +1,6 @@
 import { prisma } from '../db';
 import { parseDateRange, buildPrismaDateFilter, getDateArrayBetween } from '../utils/dateRangeHelper';
+import { deriveVisitPaymentLabel } from '../utils/paymentStatusHelper';
 
 /**
  * 1. OVERVIEW REPORT
@@ -244,12 +245,20 @@ export async function getVisitsReportData(params: VisitsFilterParams) {
   if (dateFilter) summaryWhere.createdAt = dateFilter;
   if (params.doctorId && params.doctorId !== 'all') summaryWhere.doctorId = params.doctorId;
 
-  const [totalVisits, completed, cancelled, walkIns, appointments] = await Promise.all([
+  const [totalVisits, completed, cancelled, walkIns, appointments, nilPaid] = await Promise.all([
     prisma.visit.count({ where: summaryWhere }),
     prisma.visit.count({ where: { ...summaryWhere, status: 'COMPLETED' } }),
     prisma.visit.count({ where: { ...summaryWhere, status: 'CANCELLED' } }),
     prisma.visit.count({ where: { ...summaryWhere, appointmentId: null } }),
-    prisma.visit.count({ where: { ...summaryWhere, appointmentId: { not: null } } })
+    prisma.visit.count({ where: { ...summaryWhere, appointmentId: { not: null } } }),
+    prisma.visit.count({
+      where: {
+        ...summaryWhere,
+        status: { in: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'] },
+        amountDue: { lte: 0 },
+        payments: { none: { status: 'Completed', amount: { gt: 0 } } }
+      }
+    })
   ]);
 
   const [visits, totalRecords] = await Promise.all([
@@ -272,7 +281,14 @@ export async function getVisitsReportData(params: VisitsFilterParams) {
 
   const rows = visits.map(v => {
     const totalPaid = (v.payments || []).reduce((sum, p) => sum + p.amount, 0);
-    const balance = Math.max(0, (v.amountDue || 0) - totalPaid);
+    const amountDue = v.amountDue || 0;
+    const balance = Math.max(0, amountDue - totalPaid);
+    const paymentStatus = deriveVisitPaymentLabel({
+      amountDue,
+      totalPaid,
+      isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
+      isCancelled: v.status === 'CANCELLED'
+    });
     return {
       id: v.id,
       visitDateTime: v.createdAt.toISOString(),
@@ -282,7 +298,8 @@ export async function getVisitsReportData(params: VisitsFilterParams) {
       doctorName: v.doctorId ? (staffMap.get(v.doctorId) || '—') : '—',
       reasonForVisit: v.reasonForVisit || '—',
       status: v.status,
-      amountDue: v.amountDue || 0,
+      paymentStatus,
+      amountDue,
       auditAmount: v.auditAmount != null ? v.auditAmount : null,
       totalPaid,
       balance
@@ -295,7 +312,8 @@ export async function getVisitsReportData(params: VisitsFilterParams) {
       completed,
       cancelled,
       walkIns,
-      appointments
+      appointments,
+      nilPaid
     },
     data: rows,
     pagination: {
@@ -324,7 +342,14 @@ export async function getVisitsExportData(params: VisitsFilterParams) {
 
   return visits.map(v => {
     const totalPaid = (v.payments || []).reduce((sum, p) => sum + p.amount, 0);
-    const balance = Math.max(0, (v.amountDue || 0) - totalPaid);
+    const amountDue = v.amountDue || 0;
+    const balance = Math.max(0, amountDue - totalPaid);
+    const paymentStatus = deriveVisitPaymentLabel({
+      amountDue,
+      totalPaid,
+      isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
+      isCancelled: v.status === 'CANCELLED'
+    });
     return {
       visitDateTime: new Date(v.createdAt).toLocaleString(),
       patientName: v.patient?.name || 'Unknown',
@@ -333,7 +358,8 @@ export async function getVisitsExportData(params: VisitsFilterParams) {
       doctorName: v.doctorId ? (staffMap.get(v.doctorId) || '—') : '—',
       reasonForVisit: v.reasonForVisit || '—',
       status: v.status,
-      amountDue: `₹${v.amountDue || 0}`,
+      paymentStatus,
+      amountDue: `₹${amountDue}`,
       auditAmount: v.auditAmount != null ? `₹${v.auditAmount}` : '—',
       totalPaid: `₹${totalPaid}`,
       balance: `₹${balance}`
@@ -401,6 +427,7 @@ export async function getRevenueReportData(params: RevenueFilterParams) {
     where: visitFilter,
     select: {
       id: true,
+      status: true,
       amountDue: true,
       payments: {
         where: { status: 'Completed' },
@@ -412,20 +439,24 @@ export async function getRevenueReportData(params: RevenueFilterParams) {
   const totalAmountDue = activeVisits.reduce((sum, v) => sum + (v.amountDue || 0), 0);
   let outstandingAmount = 0;
   let paidVisits = 0;
+  let nilPaidVisits = 0;
   let partialPaymentVisits = 0;
   let unpaidVisits = 0;
 
   for (const v of activeVisits) {
     const paid = v.payments.reduce((sum, p) => sum + p.amount, 0);
-    const bal = Math.max(0, (v.amountDue || 0) - paid);
+    const due = v.amountDue || 0;
+    const bal = Math.max(0, due - paid);
     outstandingAmount += bal;
 
-    if ((v.amountDue || 0) > 0) {
+    if (due > 0) {
       if (bal === 0) paidVisits++;
       else if (paid > 0 && bal > 0) partialPaymentVisits++;
       else unpaidVisits++;
-    } else {
+    } else if (paid > 0) {
       paidVisits++;
+    } else if (['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status)) {
+      nilPaidVisits++;
     }
   }
 
@@ -517,7 +548,7 @@ export async function getRevenueReportData(params: RevenueFilterParams) {
       doctorName: docName,
       paymentMethod: p.method,
       amount: p.amount,
-      paymentStatus: p.status,
+      paymentStatus: p.amount <= 0 ? 'Nil Paid' : p.status,
       notes: p.notes || '—'
     };
   });
@@ -528,6 +559,7 @@ export async function getRevenueReportData(params: RevenueFilterParams) {
       totalCollected: Math.round(totalCollected * 100) / 100,
       outstandingAmount: Math.round(outstandingAmount * 100) / 100,
       paidVisits,
+      nilPaidVisits,
       partialPaymentVisits,
       unpaidVisits
     },
@@ -570,7 +602,7 @@ export async function getRevenueExportData(params: RevenueFilterParams) {
       doctorName: docName,
       paymentMethod: p.method,
       amount: `₹${p.amount}`,
-      paymentStatus: p.status,
+      paymentStatus: p.amount <= 0 ? 'Nil Paid' : p.status,
       notes: p.notes || '—'
     };
   });

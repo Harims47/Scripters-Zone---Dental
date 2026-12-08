@@ -112,6 +112,9 @@ const DOSAGE_OPTIONS = [
   '1 Drop',
   '2 Drops',
   '1 Sachet',
+  'TUBE',
+  'STRIP',
+  'BOX',
 ]
 const DURATION_OPTIONS = ['1 day', '2 days', '3 days', '5 days', '7 days', '10 days', '14 days', '21 days', '30 days']
 const INSTRUCTION_OPTIONS = [
@@ -142,6 +145,11 @@ function calculatePrescriptionQuantity(
   // Non-SOS meal instructions represent daily dosage frequency
   const mealDoses = instList.filter(i => !i.includes('SOS'))
   const dosesPerDay = mealDoses.length > 0 ? mealDoses.length : 1
+
+  // Whole-container pack/dispense options ('TUBE', 'STRIP', 'BOX') default to 1 unit rather than multiplying by daily doses * days
+  if (dosage && /^(tube|strip|box)$/i.test(dosage.trim())) {
+    return 1
+  }
 
   // 3. Units per dose (e.g. '1 Tablet', '2 Tablets', '½ Tablet', '1 Capsule')
   let unitsPerDose = 1
@@ -379,7 +387,7 @@ export function DoctorWorkspacePage() {
 
   const { visits, patients, consultations, prescriptions, medicines, saveConsultation, updateVisit, savePrescription, recordPayment, payments, queue, staff, assignDoctor, refreshClinicOperations, reloadInventory } = useClinicContext()
   const { currentUser } = useAuth()
-  const isHeadDoctor = currentUser?.role === 'Head Doctor'
+  const isHeadDoctor = ['Head Doctor', 'Admin', 'Super Admin'].includes(currentUser?.role || '')
 
   // Canonical Entities
   const visit = visits.find(v => v.id === visitId)
@@ -953,6 +961,8 @@ export function DoctorWorkspacePage() {
               navigate('/queue');
             }
           } else {
+            setIsCompletingVisit(false);
+            setIsCheckingCompletion(false);
             alert('Failed to complete consultation: ' + result.error);
           }
         } else {
@@ -973,7 +983,9 @@ export function DoctorWorkspacePage() {
         }
       } catch (err: any) {
         console.error('Error completing visit:', err);
-        alert(err.response?.data?.error || err.message || 'Failed to complete visit');
+        setIsCompletingVisit(false);
+        setIsCheckingCompletion(false);
+        alert(err?.response?.data?.error || err?.message || 'Failed to complete visit');
       } finally {
         setIsCompletingVisit(false);
       }
@@ -1686,8 +1698,8 @@ export function DoctorWorkspacePage() {
               </Button>
               <Button
                 size="lg"
-                loading={isCheckingCompletion}
-                loadingText="Preparing..."
+                loading={isCheckingCompletion || isCompletingVisit}
+                loadingText={isCompletingVisit ? 'Completing...' : 'Preparing...'}
                 className="flex-1 sm:flex-initial sm:w-auto h-11 px-3 sm:px-6 text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
                 onClick={async () => {
                   setIsCheckingCompletion(true);
@@ -1837,10 +1849,12 @@ export function DoctorWorkspacePage() {
 
                     if (!isHeadDoctor) {
                       setPaymentOwner('RECEPTION');
+                      setIsCheckingCompletion(false);
                       await handleComplete('RECEPTION');
                       return;
                     }
 
+                    setIsCheckingCompletion(false);
                     setCompleteModalOpen(true);
                   } finally {
                     setIsCheckingCompletion(false);
@@ -1896,7 +1910,8 @@ export function DoctorWorkspacePage() {
                   patientAge={patient.age}
                   currentVisitId={visitId!}
                   treatmentFee={treatmentFee}
-                  isFeeLocked={isVisitAtReception}
+                  isFeeLocked={isVisitAtReception && !isHeadDoctor}
+                  isAdminFeeEditable={isVisitAtReception && isHeadDoctor}
                   initialTreatmentZeroReason={treatmentZeroReason}
                   initialEdit={treatmentModalInitialEdit}
                   initialView={treatmentModalInitialView}
@@ -1904,12 +1919,21 @@ export function DoctorWorkspacePage() {
                   targetSessionId={treatmentModalTargetSessionId}
                   onRegisterRollback={(fn) => { rollbackTreatmentPlan.current = fn; }}
                   onSaveTreatmentFee={async (newFee, zeroReason) => {
-                    if (isVisitAtReception) return;
+                    if (isVisitAtReception && !isHeadDoctor) return;
                     setTreatmentFee(newFee);
                     if (zeroReason !== undefined) setTreatmentZeroReason(zeroReason);
                     if (visitId) {
-                      if (consultation) {
-                        await saveConsultation(visitId, {
+                      if (isVisitAtReception && isHeadDoctor) {
+                        const res = await updateVisit(visitId, {
+                          treatmentFee: newFee
+                        });
+                        if (res && !res.success) {
+                          alert(res.error || 'Failed to update treatment fee');
+                          throw new Error(res.error || 'Failed to update treatment fee');
+                        }
+                        await refreshClinicOperations();
+                      } else if (consultation) {
+                        const res = await saveConsultation(visitId, {
                           reasonForVisit: reason || visit?.reasonForVisit || 'Consultation',
                           clinicalNotes: notes.trim(),
                           consultationFee: consultation.consultationFee ?? consultationFee,
@@ -1917,6 +1941,10 @@ export function DoctorWorkspacePage() {
                           consultationWaiverReason: consultation.consultationWaiverReason,
                           treatmentWaiverReason: newFee === 0 ? (zeroReason || treatmentZeroReason).trim() : null
                         });
+                        if (res && !res.success) {
+                          alert(res.error || 'Failed to save treatment fee');
+                          throw new Error(res.error || 'Failed to save treatment fee');
+                        }
                       } else {
                         await updateVisit(visitId, {
                           treatmentFee: newFee

@@ -23,6 +23,7 @@ import { PaymentMethodSelector } from '../components/payment/payment-components'
 import type { PaymentMethod } from '../components/payment/payment-components';
 import { HistoricalVisitDetails } from '../components/history/HistoricalVisitDetails';
 import { PatientClinicalSummary } from '../components/consultation/consultation-components';
+import { deriveVisitPaymentStatus, getPaymentStatusBadgeClass } from '../lib/paymentStatus';
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector';
 import { API_BASE_URL } from '../lib/api';
 import Swal from 'sweetalert2';
@@ -184,19 +185,28 @@ export function ReceptionDeskPage() {
     return staff.filter(s => ['Head Doctor', 'Duty Doctor'].includes(s.role) && s.status === 'Active');
   }, [staff]);
 
+  const ACTIVE_DOCTOR_QUEUE_STATUSES = new Set(['In Progress', 'With Doctor', 'Transferred']);
+  const isDoctorBusyWithEntry = (q: any, docId: string) => {
+    if (q.assignedDoctorId !== docId || !ACTIVE_DOCTOR_QUEUE_STATUSES.has(q.status)) return false;
+    const v = visits.find(vis => vis.id === q.visitId) || (q as any).visit;
+    if (v?.reasonForVisit?.startsWith('[Transferred')) return false;
+    if (v && (v.status === 'COMPLETED' || v.status === 'CANCELLED')) return false;
+    return true;
+  };
+
   const doctorAvailability = useMemo(() => {
     const availability: Record<string, 'Available' | 'With Patient' | 'Leave'> = {};
     doctors.forEach(doc => {
       if (doc.attendance === 'Leave') {
         availability[doc.id] = 'Leave';
       } else {
-        // A doctor is with a patient if they have ANY queue entry In Progress
-        const hasActive = queue.some(q => q.assignedDoctorId === doc.id && q.status === 'In Progress');
+        // A doctor is with a patient if they have an active/transferred consultation entry
+        const hasActive = queue.some(q => isDoctorBusyWithEntry(q, doc.id));
         availability[doc.id] = hasActive ? 'With Patient' : 'Available';
       }
     });
     return availability;
-  }, [doctors, queue]);
+  }, [doctors, queue, visits]);
 
   // Active Process Visit, Patient, Doctor derived for Checkout & Billing
   const activeProcessVisit = useMemo(() => visits.find(v => v.id === processVisitId), [visits, processVisitId]);
@@ -339,10 +349,12 @@ export function ReceptionDeskPage() {
                   patients.find(p => p.id === v?.patientId);
         const d = doctors.find(doc => doc.id === q.assignedDoctorId) || staff.find(s => s.id === q.assignedDoctorId);
         const isAppointment = v?.appointmentId != null;
-        const isTransferred = v?.reasonForVisit?.startsWith('[Transferred') || q.status === 'Transferred';
+        const isNextDayTransfer = Boolean(v?.reasonForVisit?.startsWith('[Transferred'));
+        const isDoctorTransfer = !isNextDayTransfer && q.status === 'Transferred';
 
         let stage = 'Waiting';
-        if (isTransferred) stage = 'Next Day';
+        if (isNextDayTransfer) stage = 'Next Day';
+        else if (isDoctorTransfer) stage = 'Transferred';
         else if (q.status === 'Waiting') stage = 'Waiting';
         else if (q.status === 'In Progress' || q.status === 'With Doctor' || q.status === 'Called') stage = 'With Doctor';
         else if (q.status === 'Completed' && v?.status !== 'COMPLETED') stage = 'Ready at Reception';
@@ -354,19 +366,20 @@ export function ReceptionDeskPage() {
         const visitPayments = payments.filter(pay => pay.visitId === v?.id);
         const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
         const amountDue = v?.amountDue || 0;
+        const isReadyOrCompleted =
+          stage === 'Ready at Reception' ||
+          stage === 'Completed' ||
+          v?.status === 'COMPLETED' ||
+          v?.status === 'READY_FOR_RECEPTION' ||
+          v?.status === 'READY_FOR_PAYMENT';
 
-        let paymentStatus = '—';
-        if (isDoctorHandled) {
-          paymentStatus = 'Handled by Doctor';
-        } else if (stage === 'Ready at Reception' || stage === 'Completed') {
-          paymentStatus = 'Unpaid';
-          if (amountDue > 0 && (totalPaid >= amountDue || Math.abs(amountDue - totalPaid) < 1)) paymentStatus = 'Paid';
-          else if (v?.status === 'COMPLETED') paymentStatus = 'Paid';
-          else if (totalPaid > 0) paymentStatus = 'Partial';
-          else if (amountDue === 0 && v) paymentStatus = 'Paid';
-        } else if (totalPaid > 0) {
-          paymentStatus = 'Partial';
-        }
+        const paymentStatus = deriveVisitPaymentStatus({
+          amountDue,
+          totalPaid,
+          isDoctorHandled,
+          isReadyOrCompleted,
+          isCancelled: stage === 'Cancelled' || v?.status === 'CANCELLED',
+        });
 
         return {
           id: q.id,
@@ -380,7 +393,7 @@ export function ReceptionDeskPage() {
           reasonForVisit: v?.reasonForVisit,
           stage,
           paymentStatus,
-          rawStatus: isTransferred ? 'Transferred' : q.status,
+          rawStatus: isNextDayTransfer ? 'Transferred' : q.status,
           arrivalTime: q.arrivalTime,
           rawVisit: v,
           rawQueue: q,
@@ -403,18 +416,13 @@ export function ReceptionDeskPage() {
         const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
         const amountDue = v.amountDue || 0;
 
-        let paymentStatus = '—';
-        if (isDoctorHandled) {
-          paymentStatus = 'Handled by Doctor';
-        } else if (amountDue > 0 && (totalPaid >= amountDue || Math.abs(amountDue - totalPaid) < 1)) {
-          paymentStatus = 'Paid';
-        } else if (v.status === 'COMPLETED') {
-          paymentStatus = 'Paid';
-        } else if (totalPaid > 0) {
-          paymentStatus = 'Partial';
-        } else if (v.status === 'READY_FOR_RECEPTION' || amountDue > 0) {
-          paymentStatus = 'Unpaid';
-        }
+        const paymentStatus = deriveVisitPaymentStatus({
+          amountDue,
+          totalPaid,
+          isDoctorHandled,
+          isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
+          isCancelled: v.status === 'CANCELLED',
+        });
 
         let stage = 'Completed';
         if (isTransferred) stage = 'Next Day';
@@ -464,20 +472,13 @@ export function ReceptionDeskPage() {
         const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
         const amountDue = v.amountDue || 0;
 
-        let paymentStatus = '—';
-        if (isDoctorHandled) {
-          paymentStatus = 'Handled by Doctor';
-        } else if (amountDue > 0 && (totalPaid >= amountDue || Math.abs(amountDue - totalPaid) < 1)) {
-          paymentStatus = 'Paid';
-        } else if ((v.status as any) === 'COMPLETED') {
-          paymentStatus = 'Paid';
-        } else if (totalPaid > 0) {
-          paymentStatus = 'Partial';
-        } else if (v.status === 'READY_FOR_RECEPTION' || amountDue > 0) {
-          paymentStatus = 'Unpaid';
-        } else if (amountDue === 0 && ((v.status as any) === 'COMPLETED' || (v.status as any) === 'READY_FOR_RECEPTION')) {
-          paymentStatus = 'Paid';
-        }
+        const paymentStatus = deriveVisitPaymentStatus({
+          amountDue,
+          totalPaid,
+          isDoctorHandled,
+          isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
+          isCancelled: v.status === 'CANCELLED',
+        });
 
         let stage = 'Completed';
         if (isTransferred) stage = 'Next Day';
@@ -515,12 +516,7 @@ export function ReceptionDeskPage() {
     }
 
     if (stageFilter && stageFilter !== 'all') {
-      data = data.filter(d => {
-        if (stageFilter.toLowerCase() === 'next day' || stageFilter.toLowerCase() === 'transferred') {
-          return d.stage.toLowerCase() === 'next day' || d.stage.toLowerCase().includes('transferred');
-        }
-        return d.stage.toLowerCase() === stageFilter.toLowerCase();
-      });
+      data = data.filter(d => d.stage.toLowerCase() === stageFilter.toLowerCase());
     }
 
     if (visitTypeFilter && visitTypeFilter !== 'all') {
@@ -702,10 +698,8 @@ export function ReceptionDeskPage() {
       cell: ({ row }) => {
         const s = row.original.paymentStatus;
         let badge = <span className="text-slate-400">—</span>;
-        if (s === 'Handled by Doctor') badge = <Badge className="bg-indigo-100 text-indigo-800 border-indigo-200">Payment Not Required</Badge>;
-        else if (s === 'Paid') badge = <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Paid</Badge>;
-        else if (s === 'Partial') badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Partial</Badge>;
-        else if (s === 'Unpaid') badge = <Badge className="bg-rose-100 text-rose-800 border-rose-200">Unpaid</Badge>;
+        if (s === 'Handled by Doctor') badge = <Badge className={getPaymentStatusBadgeClass(s)}>Payment Not Required</Badge>;
+        else if (s && s !== '—') badge = <Badge className={getPaymentStatusBadgeClass(s)}>{s}</Badge>;
 
         return <div className="text-center">{badge}</div>;
       }
@@ -718,7 +712,8 @@ export function ReceptionDeskPage() {
         let badge = <Badge variant="outline" className="whitespace-nowrap">{s}</Badge>;
         if (s === 'Waiting') badge = <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 whitespace-nowrap">🟡 Waiting</Badge>;
         else if (s === 'With Doctor') badge = <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100 whitespace-nowrap">🔵 With Doctor</Badge>;
-        else if (s === 'Next Day' || s === 'Transferred') badge = <Badge className="bg-purple-100 text-purple-800 border-purple-200 hover:bg-purple-100 whitespace-nowrap">📅 Next Day</Badge>;
+        else if (s === 'Next Day') badge = <Badge className="bg-purple-100 text-purple-800 border-purple-200 hover:bg-purple-100 whitespace-nowrap">📅 Next Day</Badge>;
+        else if (s === 'Transferred') badge = <Badge className="bg-indigo-100 text-indigo-800 border-indigo-200 hover:bg-indigo-100 whitespace-nowrap">🔄 Transferred</Badge>;
         else if (s === 'Ready at Reception') badge = <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 whitespace-nowrap">🟢 Ready at Reception</Badge>;
         else if (s === 'Completed') badge = <Badge className="bg-slate-100 text-slate-800 hover:bg-slate-100 whitespace-nowrap">✅ Completed</Badge>;
         else if (s === 'Cancelled') badge = <Badge className="bg-slate-100 text-slate-500 hover:bg-slate-100 whitespace-nowrap">🚫 Cancelled</Badge>;
@@ -731,7 +726,7 @@ export function ReceptionDeskPage() {
       header: () => <div className="text-center font-semibold text-slate-600">Action</div>,
       cell: ({ row }) => {
         const stage = row.original.stage;
-        const isCancelledOrCompleted = stage === 'Cancelled' || stage === 'Completed' || stage === 'Next Day' || stage === 'Transferred';
+        const isCancelledOrCompleted = stage === 'Cancelled' || stage === 'Completed' || stage === 'Next Day';
         const isWaiting = stage === 'Waiting';
         const isReadyForReception = stage === 'Ready at Reception';
 
@@ -1485,7 +1480,7 @@ export function ReceptionDeskPage() {
                     ? 'bg-slate-300 text-slate-700 border-slate-400'
                     : 'bg-white/20 text-white border-white/20';
 
-                const activeQueueItem = queue.find(q => q.assignedDoctorId === doc.id && q.status === 'In Progress');
+                const activeQueueItem = queue.find(q => isDoctorBusyWithEntry(q, doc.id));
                 const activePatient = activeQueueItem ? patients.find(p => p.id === activeQueueItem.patientId) : null;
 
                 return (
@@ -1575,6 +1570,7 @@ export function ReceptionDeskPage() {
                       <SelectItem value="all">All Stages</SelectItem>
                       <SelectItem value="Waiting">Waiting</SelectItem>
                       <SelectItem value="With Doctor">With Doctor</SelectItem>
+                      <SelectItem value="Transferred">Transferred</SelectItem>
                       <SelectItem value="Next Day">Next Day</SelectItem>
                       <SelectItem value="Ready at Reception">Ready at Reception</SelectItem>
                       <SelectItem value="Completed">Completed</SelectItem>

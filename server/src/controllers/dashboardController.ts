@@ -61,11 +61,11 @@ export const getDashboardData = async (req: Request, res: Response, next: NextFu
         }
       }),
 
-      // 2. In Progress / With Doctor queue entries (for doctor workload and doctor status)
+      // 2. In Progress / With Doctor / Transferred queue entries (for doctor workload and doctor status)
       prisma.queueEntry.findMany({
         where: {
           createdAt: { gte: startOfDay, lte: endOfDay },
-          status: { in: ['In Progress', 'With Doctor'] },
+          status: { in: ['In Progress', 'With Doctor', 'Transferred'] },
           visit: {
             status: { notIn: ['CANCELLED', 'COMPLETED'] }
           }

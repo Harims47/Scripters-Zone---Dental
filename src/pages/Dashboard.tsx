@@ -115,7 +115,7 @@ export function Dashboard() {
     try {
       // Find queue entry if not given
       const qEntry = data?.waitingPatients.find(p => p.visitId === visitId) || data?.dutyDoctor?.currentPatient
-      if (qEntry && ('status' in qEntry ? qEntry.status !== 'With Doctor' && qEntry.status !== 'In Progress' : true)) {
+      if (qEntry && ('status' in qEntry ? qEntry.status !== 'With Doctor' && qEntry.status !== 'In Progress' && qEntry.status !== 'Transferred' : true)) {
         const targetQueueId = 'queueId' in qEntry ? qEntry.queueId : qEntry.id
         if (targetQueueId) {
           await api.patch(`/api/queue/${targetQueueId}/transition`, { action: 'START_CONSULTATION' })
@@ -222,7 +222,7 @@ export function Dashboard() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-white font-bold text-lg">
-                    {dutyDoctorSlice.currentPatient.status === 'With Doctor' ? 'Patient In Consultation' : 'Patient Called & Ready'}
+                    {['With Doctor', 'In Progress', 'Transferred'].includes(dutyDoctorSlice.currentPatient.status) ? 'Patient In Consultation' : 'Patient Called & Ready'}
                   </h3>
                   <span className="bg-white/20 text-white text-[11px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider">
                     {dutyDoctorSlice.currentPatient.status}
@@ -238,7 +238,7 @@ export function Dashboard() {
               onClick={() => handleStartConsultation(dutyDoctorSlice.currentPatient!.visitId, dutyDoctorSlice.currentPatient!.patientId)}
             >
               <PlayCircle className="w-5 h-5 mr-2" /> 
-              {dutyDoctorSlice.currentPatient.status === 'With Doctor' ? 'Resume Consultation' : 'Start Consultation'}
+              {['With Doctor', 'In Progress', 'Transferred'].includes(dutyDoctorSlice.currentPatient.status) ? 'Resume Consultation' : 'Start Consultation'}
             </Button>
           </div>
         </div>

@@ -508,10 +508,19 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
     const margin = 40;
     let currentY = renderClinicHeader(doc, branding, { margin });
 
-    const isPartialPayment = (data.balanceDue !== undefined && data.balanceDue > 0) || data.isPartial;
-    const badgeText = isPartialPayment ? 'PARTIAL PAYMENT' : 'PAID (SETTLED)';
-    const badgeColor = isPartialPayment ? PDF_THEME.colors.statusPartial : PDF_THEME.colors.statusPaid;
-    const badgeBg = isPartialPayment ? PDF_THEME.colors.statusPartialBg : PDF_THEME.colors.statusPaidBg;
+    const isNilPayment = data.amountPaid === 0 && data.totalAmount === 0;
+    const isPartialPayment = !isNilPayment && ((data.balanceDue !== undefined && data.balanceDue > 0) || data.isPartial);
+    const badgeText = isNilPayment ? 'NIL PAID' : (isPartialPayment ? 'PARTIAL PAYMENT' : 'PAID (SETTLED)');
+    const badgeColor = isNilPayment
+      ? PDF_THEME.colors.statusNil
+      : isPartialPayment
+        ? PDF_THEME.colors.statusPartial
+        : PDF_THEME.colors.statusPaid;
+    const badgeBg = isNilPayment
+      ? PDF_THEME.colors.statusNilBg
+      : isPartialPayment
+        ? PDF_THEME.colors.statusPartialBg
+        : PDF_THEME.colors.statusPaidBg;
 
     // Document Title Banner with Dynamic Badge
     currentY = renderDocumentTitle(
@@ -530,7 +539,7 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
 
     const receiptType = data.totalPaymentsCount && data.totalPaymentsCount > 1
       ? `Installment ${data.paymentNumber || 1} of ${data.totalPaymentsCount}`
-      : (isPartialPayment ? 'Partial Installment' : 'Full Payment');
+      : (isNilPayment ? 'Nil Paid (Zero Payable)' : isPartialPayment ? 'Partial Installment' : 'Full Payment');
 
     // Perfectly balanced 5-item symmetrical columns
     const patientItems = [
@@ -723,7 +732,7 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
     doc.font(PDF_THEME.fonts.bold).fillColor(PDF_THEME.colors.textDark).text(data.paymentMethod || 'Cash', margin + 92, currentY + 42);
 
     doc.font(PDF_THEME.fonts.regular).fillColor(PDF_THEME.colors.textMuted).text('Status : ', margin + 175, currentY + 42);
-    doc.font(PDF_THEME.fonts.bold).fillColor(badgeColor).text(isPartialPayment ? 'Partial Payment' : 'Fully Settled', margin + 215, currentY + 42);
+    doc.font(PDF_THEME.fonts.bold).fillColor(badgeColor).text(isNilPayment ? 'Nil Paid' : (isPartialPayment ? 'Partial Payment' : 'Fully Settled'), margin + 215, currentY + 42);
 
     doc.font(PDF_THEME.fonts.regular).fillColor(PDF_THEME.colors.textMuted).text('Paid Now : ', margin + tableWidth - 230, currentY + 42, { width: 65, align: 'right' });
     doc.font(PDF_THEME.fonts.bold).fontSize(10.5).fillColor(PDF_THEME.colors.statusPaid).text(formatCurrency(data.amountPaid), margin + tableWidth - 165, currentY + 41, { width: 55, align: 'right' });
@@ -806,9 +815,23 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
     const margin = 40;
     let currentY = renderClinicHeader(doc, branding, { margin });
 
-    const isFullyPaid = data.amountDue === 0;
-    const badgeBg = isFullyPaid ? PDF_THEME.colors.statusPaidBg : PDF_THEME.colors.statusPartialBg;
-    const badgeColor = isFullyPaid ? PDF_THEME.colors.statusPaid : PDF_THEME.colors.statusPartial;
+    const isNilPaid = data.status === 'Nil Paid' || (data.amountDue === 0 && data.amountPaid === 0);
+    const isFullyPaid = !isNilPaid && data.amountDue === 0;
+    const isPartiallyPaid = data.amountDue > 0 && data.amountPaid > 0;
+    const badgeBg = isNilPaid
+      ? PDF_THEME.colors.statusNilBg
+      : isFullyPaid
+        ? PDF_THEME.colors.statusPaidBg
+        : isPartiallyPaid
+          ? PDF_THEME.colors.statusPartialBg
+          : PDF_THEME.colors.statusUnpaidBg;
+    const badgeColor = isNilPaid
+      ? PDF_THEME.colors.statusNil
+      : isFullyPaid
+        ? PDF_THEME.colors.statusPaid
+        : isPartiallyPaid
+          ? PDF_THEME.colors.statusPartial
+          : PDF_THEME.colors.statusUnpaid;
 
     // Document Title Banner
     currentY = renderDocumentTitle(

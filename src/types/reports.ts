@@ -39,6 +39,7 @@ export interface VisitReportItem {
   doctorName: string;
   reasonForVisit: string;
   status: string;
+  paymentStatus?: string;
   amountDue: number;
   auditAmount?: number | null;
   totalPaid: number;
@@ -52,6 +53,7 @@ export interface VisitsReportResponse {
     cancelled: number;
     walkIns: number;
     appointments: number;
+    nilPaid?: number;
   };
   data: VisitReportItem[];
   pagination: {
@@ -81,6 +83,7 @@ export interface RevenueReportResponse {
     totalCollected: number;
     outstandingAmount: number;
     paidVisits: number;
+    nilPaidVisits?: number;
     partialPaymentVisits: number;
     unpaidVisits: number;
   };

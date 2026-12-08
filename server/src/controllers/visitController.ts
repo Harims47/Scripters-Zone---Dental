@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { getAnchorDateForDay, getDayQueryBounds, isPastDateStr } from '../utils/visitDateHelper';
+import { deriveVisitPaymentLabel } from '../utils/paymentStatusHelper';
 
 const checkActiveVisit = async (patientId: string, dateStr?: string) => {
   const { start, end } = getDayQueryBounds(dateStr);
@@ -376,6 +377,13 @@ export const updateVisit = async (req: Request, res: Response, next: NextFunctio
       return res.status(400).json({ error: 'paymentOwner must be either RECEPTION or DOCTOR' });
     }
 
+    // Only Head Doctor / Admin may edit locked treatment or consultation fees once patient is past WITH_DOCTOR
+    const isFeeLockedStage = !['WAITING', 'WITH_DOCTOR', 'ARRIVED', 'CALLED', 'IN_PROGRESS'].includes(existingVisit.status);
+    const isAdminOrHeadDoctor = ['Head Doctor', 'Admin', 'Super Admin'].includes((req as any).user?.role || '');
+    if (isFeeLockedStage && (treatmentFee !== undefined || consultationFee !== undefined) && !isAdminOrHeadDoctor) {
+      return res.status(403).json({ error: 'Only Head Doctor / Admin can modify locked fees at this stage' });
+    }
+
     const updatedVisit = await prisma.$transaction(async (tx) => {
       const visitData: any = {};
       if (reasonForVisit !== undefined) visitData.reasonForVisit = reasonForVisit;
@@ -383,17 +391,27 @@ export const updateVisit = async (req: Request, res: Response, next: NextFunctio
       if (amountDue !== undefined) visitData.amountDue = amountDue;
       if (auditAmount !== undefined) visitData.auditAmount = auditAmount !== null && Number(auditAmount) > 0 ? Number(auditAmount) : null;
       if (paymentOwner !== undefined) visitData.paymentOwner = paymentOwner;
-      if (treatmentFee !== undefined) visitData.treatmentFee = treatmentFee;
-      if (consultationFee !== undefined) visitData.consultationFee = consultationFee;
+      if (treatmentFee !== undefined) visitData.treatmentFee = Math.max(0, Number(treatmentFee) || 0);
+      if (consultationFee !== undefined) visitData.consultationFee = Math.max(0, Number(consultationFee) || 0);
       if (discount !== undefined) visitData.discount = Math.max(0, Number(discount) || 0);
       if (discountReason !== undefined) visitData.discountReason = discountReason ? String(discountReason).trim() : null;
 
       if (amountDue === undefined && (treatmentFee !== undefined || consultationFee !== undefined || discount !== undefined)) {
-        const cFee = consultationFee !== undefined ? consultationFee : (existingVisit.consultationFee || 0);
-        const tFee = treatmentFee !== undefined ? treatmentFee : (existingVisit.treatmentFee || 0);
+        const cFee = visitData.consultationFee !== undefined ? visitData.consultationFee : (existingVisit.consultationFee || 0);
+        const tFee = visitData.treatmentFee !== undefined ? visitData.treatmentFee : (existingVisit.treatmentFee || 0);
         const mCost = existingVisit.medicineCost || 0;
-        const disc = discount !== undefined ? Math.max(0, Number(discount) || 0) : (existingVisit.discount || 0);
+        const disc = visitData.discount !== undefined ? visitData.discount : (existingVisit.discount || 0);
         visitData.amountDue = Math.max(0, Math.round(cFee + tFee + mCost - disc));
+      }
+
+      if (visitData.treatmentFee !== undefined || visitData.consultationFee !== undefined) {
+        await tx.consultation.updateMany({
+          where: { visitId: id },
+          data: {
+            ...(visitData.treatmentFee !== undefined ? { treatmentFee: visitData.treatmentFee } : {}),
+            ...(visitData.consultationFee !== undefined ? { consultationFee: visitData.consultationFee } : {}),
+          }
+        });
       }
 
       const v = await tx.visit.update({
@@ -570,8 +588,8 @@ export const exportVisits = async (req: Request, res: Response, next: NextFuncti
 
     const flatData: any[] = visits.map(v => {
       let calcStage = 'Waiting';
-      const isTransferred = v.reasonForVisit?.startsWith('[Transferred') || v.queueEntry?.status === 'Transferred';
-      if (isTransferred) calcStage = 'Next Day';
+      const isNextDayTransfer = v.reasonForVisit?.startsWith('[Transferred');
+      if (isNextDayTransfer) calcStage = 'Next Day';
       else if (v.status === 'CANCELLED') calcStage = 'Cancelled';
       else if (v.status === 'COMPLETED') calcStage = 'Completed';
       else if (v.queueEntry) {
@@ -585,17 +603,13 @@ export const exportVisits = async (req: Request, res: Response, next: NextFuncti
       const isDoctorHandled = v.paymentOwner === 'DOCTOR';
       const totalPaid = isDoctorHandled ? 0 : (v.payments || []).reduce((sum, p) => sum + p.amount, 0);
       const amountDue = isDoctorHandled ? 0 : (v.amountDue || 0);
-      let paymentStatus = '—';
-      if (isDoctorHandled) {
-        paymentStatus = 'Handled by Doctor';
-      } else if (calcStage === 'Ready at Reception' || calcStage === 'Completed') {
-        paymentStatus = 'Unpaid';
-        if (amountDue > 0 && totalPaid >= amountDue) paymentStatus = 'Paid';
-        else if (totalPaid > 0) paymentStatus = 'Partial';
-        else if (amountDue === 0) paymentStatus = 'Paid';
-      } else if (totalPaid > 0) {
-        paymentStatus = 'Partial';
-      }
+      const paymentStatus = deriveVisitPaymentLabel({
+        amountDue,
+        totalPaid,
+        isDoctorHandled,
+        isReadyOrCompleted: calcStage === 'Ready at Reception' || calcStage === 'Completed',
+        isCancelled: v.status === 'CANCELLED',
+      });
 
       const type = v.appointmentId ? 'Appointment' : 'Walk-in';
       const docName = v.doctorId ? (staffMap.get(v.doctorId) || '—') : '—';

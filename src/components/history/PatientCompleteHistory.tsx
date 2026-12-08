@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { api, API_BASE_URL } from '../../lib/api'
 import type { PatientHistoryData, DentalImage } from '../../types/domain'
 import { getToothInfo, parseTeeth, formatTeethLabel } from '../../lib/toothMetadata'
+import { getPaymentStatusBadgeClass } from '../../lib/paymentStatus'
 import { DentalImageViewerModal } from '../consultation/DentalImageViewerModal'
 import { PatientAvatar } from '../patients/PatientPhotoModal'
 import { 
@@ -429,13 +430,7 @@ export function PatientCompleteHistory({
                         </Badge>
 
                         <Badge 
-                          className={`text-xs font-semibold ${
-                            fin.status === 'Paid' 
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
-                              : fin.status === 'Partial'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-slate-100 text-slate-700 border-slate-200'
-                          }`}
+                          className={`text-xs font-semibold ${getPaymentStatusBadgeClass(fin.status)}`}
                         >
                           {fin.status} (₹{fin.totalPaid.toLocaleString()} / ₹{fin.amountDue.toLocaleString()})
                         </Badge>
@@ -975,13 +970,7 @@ export function PatientCompleteHistory({
                           </div>
                           <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
                             <span className="text-slate-400 font-bold uppercase text-[10px] block mb-0.5">Status</span>
-                            <Badge className={`mt-0.5 text-xs ${
-                              fin.status === 'Paid' 
-                                ? 'bg-emerald-100 text-emerald-800' 
-                                : fin.status === 'Partial' 
-                                  ? 'bg-amber-100 text-amber-800' 
-                                  : 'bg-slate-100 text-slate-700'
-                            }`}>
+                            <Badge className={`mt-0.5 text-xs ${getPaymentStatusBadgeClass(fin.status)}`}>
                               {fin.status}
                             </Badge>
                           </div>

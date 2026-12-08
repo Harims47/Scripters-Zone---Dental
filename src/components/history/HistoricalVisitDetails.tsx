@@ -22,6 +22,7 @@ import { Badge } from '../ui/badge'
 import { API_BASE_URL, api } from '../../lib/api'
 import type { TreatmentPlan, DentalImage } from '../../types/domain'
 import { getToothInfo, parseTeeth, formatTeethLabel } from '../../lib/toothMetadata'
+import { deriveVisitPaymentStatus, getPaymentStatusBadgeClass } from '../../lib/paymentStatus'
 import { DentalImageViewerModal } from '../consultation/DentalImageViewerModal'
 
 export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: string, onViewHistory?: () => void }) {
@@ -779,15 +780,20 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
               </div>
               <div className="bg-white p-3 rounded-lg border border-slate-200/80 shadow-2xs">
                 <span className="text-slate-400 font-semibold uppercase text-[10px] block mb-0.5">Payment Status</span>
-                <Badge className={`mt-0.5 text-xs ${
-                  balanceDue === 0 && totalPaid > 0 
-                    ? 'bg-emerald-100 text-emerald-800' 
-                    : totalPaid > 0 
-                      ? 'bg-amber-100 text-amber-800' 
-                      : 'bg-slate-100 text-slate-700'
-                }`}>
-                  {balanceDue === 0 && totalPaid > 0 ? 'Paid in Full' : totalPaid > 0 ? 'Partial' : 'Unpaid'}
-                </Badge>
+                {(() => {
+                  const statusLabel = deriveVisitPaymentStatus({
+                    amountDue: expectedAmount,
+                    totalPaid,
+                    isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(visit.status),
+                    isCancelled: visit.status === 'CANCELLED',
+                  })
+                  const displayText = statusLabel === 'Paid' ? 'Paid in Full' : statusLabel
+                  return (
+                    <Badge className={`mt-0.5 text-xs ${getPaymentStatusBadgeClass(displayText)}`}>
+                      {displayText}
+                    </Badge>
+                  )
+                })()}
               </div>
             </div>
 

@@ -16,6 +16,7 @@ import { useClinicContext } from '../context/ClinicContext'
 import { useAuth } from '../context/AuthContext'
 import { api, API_BASE_URL } from '../lib/api'
 import { WhatsAppActionButton } from '../components/communication/WhatsAppActionButton'
+import { deriveVisitPaymentStatus, getPaymentStatusBadgeClass } from '../lib/paymentStatus'
 
 export function BillingPage() {
   const { currentUser } = useAuth()
@@ -80,8 +81,13 @@ export function BillingPage() {
       const validPayments = (v.payments || []).filter((pay: any) => pay.status === 'Paid' || pay.status === 'Completed')
       const totalPaid = validPayments.reduce((sum: number, pay: any) => sum + (pay.amount || 0), 0)
       const expectedDue = Math.round(v.amountDue ?? ((v.consultationFee || 0) + (v.treatmentFee || 0) + (v.medicineCost || 0)))
-      const isPaid = v.status === 'COMPLETED' || (expectedDue > 0 && (totalPaid >= expectedDue || Math.abs(expectedDue - totalPaid) < 1)) || (expectedDue === 0 && totalPaid > 0)
-      const paymentStatus = isPaid ? 'Paid' : (totalPaid > 0 ? 'Partial' : 'Pending')
+      const paymentStatus = deriveVisitPaymentStatus({
+        amountDue: expectedDue,
+        totalPaid,
+        isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
+        isCancelled: v.status === 'CANCELLED',
+        unpaidLabel: 'Pending',
+      })
       const latestPayment = validPayments[validPayments.length - 1] || null
 
       let dispensingStatus = 'Not Required'
@@ -260,9 +266,7 @@ export function BillingPage() {
       accessorKey: "paymentStatus",
       cell: ({ row }) => {
         const s = row.original.paymentStatus
-        if (s === 'Pending') return <Badge variant="statusWaiting">{s}</Badge>
-        if (s === 'Paid') return <Badge variant="statusInactive">{s}</Badge>
-        return <span className="text-sm text-slate-400">{s}</span>
+        return <Badge className={getPaymentStatusBadgeClass(s)}>{s}</Badge>
       }
     },
     {
@@ -524,7 +528,7 @@ export function BillingPage() {
                               <p className="text-sm text-slate-500 font-medium mb-1">Total Due</p>
                               <div className="text-3xl font-bold text-slate-900">₹{selectedRow.amount}</div>
                             </div>
-                            <Badge variant={selectedRow.paymentStatus === 'Paid' ? "statusInactive" : "statusWaiting"}>
+                            <Badge className={getPaymentStatusBadgeClass(selectedRow.paymentStatus)}>
                               {selectedRow.paymentStatus}
                             </Badge>
                           </div>

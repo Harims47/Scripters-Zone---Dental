@@ -463,9 +463,25 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       const data = (res as any).data || res;
       setVisits(prev => prev.map(v => v.id === data.visit.id ? data.visit : v))
       setQueue(prev => prev.map(queueEntry => queueEntry.id === queueId ? data.queueEntry : queueEntry))
+      if (data.visit?.consultation) {
+        setConsultations(prev => {
+          const exists = prev.some(c => c.id === data.visit.consultation.id);
+          return exists
+            ? prev.map(c => c.id === data.visit.consultation.id ? data.visit.consultation : c)
+            : [...prev, data.visit.consultation];
+        });
+      }
+      if (data.visit?.prescription) {
+        setPrescriptions(prev => {
+          const exists = prev.some(p => p.id === data.visit.prescription.id);
+          return exists
+            ? prev.map(p => p.id === data.visit.prescription.id ? data.visit.prescription : p)
+            : [...prev, data.visit.prescription];
+        });
+      }
       return { success: true }
     } catch (error: any) {
-      return { success: false, error: error.message || 'Failed to assign doctor' }
+      return { success: false, error: error?.response?.data?.error || error?.message || 'Failed to assign doctor' }
     }
   }
 
@@ -566,7 +582,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (err: any) {
       console.error(err)
-      return { success: false, error: err.response?.data?.error || 'Failed to save consultation' }
+      return { success: false, error: err?.response?.data?.error || err?.message || 'Failed to save consultation' }
     }
   }
 

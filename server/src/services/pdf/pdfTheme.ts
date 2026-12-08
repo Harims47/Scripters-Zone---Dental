@@ -32,6 +32,8 @@ export const PDF_THEME = {
     // Status badges
     statusPaid: '#15803D',
     statusPaidBg: '#DCFCE7',
+    statusNil: '#475569',
+    statusNilBg: '#F1F5F9',
     statusPartial: '#B45309',
     statusPartialBg: '#FEF3C7',
     statusUnpaid: '#B91C1C',

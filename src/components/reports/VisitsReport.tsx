@@ -11,6 +11,7 @@ import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import toast from 'react-hot-toast'
 import type { VisitsReportResponse, VisitReportItem } from '../../types/reports'
 import type { DateRangeState } from './ReportDateRange'
+import { getPaymentStatusBadgeClass } from '../../lib/paymentStatus'
 
 interface VisitsReportProps {
   dateRange: DateRangeState
@@ -140,6 +141,19 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
       }
     },
     {
+      header: () => <div className="text-center font-semibold text-slate-600">Payment Status</div>,
+      accessorKey: 'paymentStatus',
+      cell: ({ row }) => {
+        const ps = row.original.paymentStatus || '—'
+        if (ps === '—') return <div className="text-center text-slate-400 text-xs">—</div>
+        return (
+          <div className="text-center">
+            <Badge className={getPaymentStatusBadgeClass(ps)}>{ps}</Badge>
+          </div>
+        )
+      }
+    },
+    {
       header: () => <div className="text-right font-semibold text-slate-600">Actual Amount</div>,
       accessorKey: 'amountDue',
       cell: ({ row }) => <div className="text-right font-medium text-slate-900 font-mono text-xs">₹{row.original.amountDue.toLocaleString()}</div>
@@ -230,7 +244,7 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
           icon={CheckCircle}
           colorClass="text-emerald-600"
           bgClass="bg-emerald-100"
-          trendLabel="Finished visits"
+          trendLabel={s?.nilPaid ? `${s.nilPaid} Nil Paid (₹0)` : 'Finished visits'}
         />
         <KpiCard
           title="Cancelled"

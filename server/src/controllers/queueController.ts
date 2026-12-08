@@ -104,7 +104,7 @@ export const transitionQueue = async (req: Request, res: Response, next: NextFun
       'ARRIVED': ['WAITING', 'CANCELLED'],
       'WAITING': ['CALLED', 'WITH_DOCTOR', 'CANCELLED'],
       'CALLED': ['WITH_DOCTOR', 'WAITING', 'CANCELLED'],
-      'WITH_DOCTOR': ['READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'COMPLETED'],
+      'WITH_DOCTOR': ['WITH_DOCTOR', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'COMPLETED'],
       'READY_FOR_RECEPTION': ['READY_FOR_PAYMENT'],
       'READY_FOR_PAYMENT': ['PAID'],
       'PAID': ['COMPLETED'],
@@ -291,7 +291,7 @@ export const assignDoctor = async (req: Request, res: Response, next: NextFuncti
         throw new Error('Queue entry not found');
       }
 
-      if (queueEntry.status !== 'Waiting' && queueEntry.status !== 'In Progress' && queueEntry.status !== 'With Doctor' && queueEntry.status !== 'Called') {
+      if (!['Waiting', 'In Progress', 'With Doctor', 'Called', 'Transferred'].includes(queueEntry.status)) {
         throw new Error('Patient is not eligible for assignment');
       }
 
@@ -306,7 +306,7 @@ export const assignDoctor = async (req: Request, res: Response, next: NextFuncti
         const activePatient = await tx.queueEntry.findFirst({
           where: {
             assignedDoctorId: doctorId,
-            status: { in: ['In Progress', 'With Doctor'] },
+            status: { in: ['In Progress', 'With Doctor', 'Transferred'] },
             createdAt: { gte: todayStart, lte: todayEnd },
             visit: {
               status: { notIn: ['COMPLETED', 'CANCELLED'] }
@@ -320,11 +320,34 @@ export const assignDoctor = async (req: Request, res: Response, next: NextFuncti
         }
       }
 
-      // Update both Visit and QueueEntry
+      // Update Visit, Consultation, Draft Prescription, and QueueEntry ownership to the new doctor
       await tx.visit.update({
         where: { id: queueEntry.visitId },
         data: { doctorId, status: 'WITH_DOCTOR' }
       });
+
+      const existingConsultation = await tx.consultation.findUnique({
+        where: { visitId: queueEntry.visitId }
+      });
+      if (existingConsultation) {
+        await tx.consultation.update({
+          where: { id: existingConsultation.id },
+          data: {
+            doctorId,
+            ...(existingConsultation.status === 'Completed' ? { status: 'In Progress' } : {})
+          }
+        });
+      }
+
+      const existingPrescription = await tx.prescription.findUnique({
+        where: { visitId: queueEntry.visitId }
+      });
+      if (existingPrescription && existingPrescription.status === 'Draft') {
+        await tx.prescription.update({
+          where: { id: existingPrescription.id },
+          data: { doctorId }
+        });
+      }
 
       if (queueEntry.visit?.appointmentId) {
         try {
@@ -343,7 +366,14 @@ export const assignDoctor = async (req: Request, res: Response, next: NextFuncti
           assignedDoctorId: doctorId,
           status: queueEntry.status === 'Waiting' ? 'In Progress' : 'Transferred'
         },
-        include: { visit: true }
+        include: {
+          visit: {
+            include: {
+              consultation: true,
+              prescription: { include: { items: true } }
+            }
+          }
+        }
       });
 
       return updatedQueue;

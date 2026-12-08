@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { deriveVisitPaymentLabel } from '../utils/paymentStatusHelper';
 
 export const getPatientHistory = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -98,17 +99,13 @@ export const getPatientHistory = async (req: Request, res: Response, next: NextF
       const totalPaid = v.payments.reduce((sum, p) => sum + (p.amount || 0), 0);
       const expectedAmount = v.amountDue || 0;
       const balance = Math.max(0, expectedAmount - totalPaid);
-      
-      let financialStatus: 'Paid' | 'Partial' | 'Unpaid' = 'Unpaid';
-      if (expectedAmount === 0 && totalPaid === 0) {
-        financialStatus = 'Paid';
-      } else if (balance === 0 && totalPaid > 0) {
-        financialStatus = 'Paid';
-      } else if (totalPaid > 0 && balance > 0) {
-        financialStatus = 'Partial';
-      } else {
-        financialStatus = 'Unpaid';
-      }
+
+      const financialStatus = deriveVisitPaymentLabel({
+        amountDue: expectedAmount,
+        totalPaid,
+        isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
+        isCancelled: v.status === 'CANCELLED',
+      });
 
       return {
         ...v,
@@ -211,17 +208,13 @@ export const getHistoricalVisit = async (req: Request, res: Response, next: Next
     const totalPaid = visit.payments.reduce((sum, p) => sum + (p.amount || 0), 0);
     const expectedAmount = visit.amountDue || 0;
     const balance = Math.max(0, expectedAmount - totalPaid);
-    
-    let financialStatus: 'Paid' | 'Partial' | 'Unpaid' = 'Unpaid';
-    if (expectedAmount === 0 && totalPaid === 0) {
-      financialStatus = 'Paid';
-    } else if (balance === 0 && totalPaid > 0) {
-      financialStatus = 'Paid';
-    } else if (totalPaid > 0 && balance > 0) {
-      financialStatus = 'Partial';
-    } else {
-      financialStatus = 'Unpaid';
-    }
+
+    const financialStatus = deriveVisitPaymentLabel({
+      amountDue: expectedAmount,
+      totalPaid,
+      isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(visit.status),
+      isCancelled: visit.status === 'CANCELLED',
+    });
 
     return res.json({
       ...visit,

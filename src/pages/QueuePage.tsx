@@ -43,6 +43,7 @@ export function QueuePage() {
   const { queue, patients, visits, consultations, appointments, updateVisit, refreshClinicOperations } = useClinicContext()
   const { currentUser } = useAuth()
   const canManageClinical = currentUser ? canAccessRoute(currentUser.role, '/doctor') : false
+  const canEditLockedFee = ['Head Doctor', 'Admin', 'Super Admin'].includes(currentUser?.role || '')
   const todayStr = new Date().toLocaleDateString('en-CA')
   const yesterdayDate = new Date()
   yesterdayDate.setDate(yesterdayDate.getDate() - 1)
@@ -518,15 +519,23 @@ export function QueuePage() {
                 <div className="space-y-0.5">
                   <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
                     <span>Edit Treatment Plan — {editTreatmentRow.name}</span>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
-                      <Lock className="w-3 h-3 text-amber-700" />
-                      {editTreatmentRow.status === 'Completed' || editTreatmentRow.status === 'Paid'
-                        ? 'Fee Locked (Completed Visit)'
-                        : 'Fee Locked (Patient at Reception)'}
-                    </span>
+                    {canEditLockedFee ? (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Head Doctor / Admin Fee Edit
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                        <Lock className="w-3 h-3 text-amber-700" />
+                        {editTreatmentRow.status === 'Completed' || editTreatmentRow.status === 'Paid'
+                          ? 'Fee Locked (Completed Visit)'
+                          : 'Fee Locked (Patient at Reception)'}
+                      </span>
+                    )}
                   </DialogTitle>
                   <DialogDescription className="text-xs text-slate-500">
-                    Add or update clinical procedures. Total treatment fee is locked and cannot be modified here.
+                    {canEditLockedFee
+                      ? 'Add or update clinical procedures and modify the total treatment fee if required.'
+                      : 'Add or update clinical procedures. Total treatment fee is locked and cannot be modified here.'}
                   </DialogDescription>
                 </div>
               </div>
@@ -537,8 +546,16 @@ export function QueuePage() {
                 patientId={editTreatmentRow.patientId}
                 currentVisitId={editTreatmentRow.visitId}
                 treatmentFee={editTreatmentRow.treatmentFee}
-                isFeeLocked={true}
+                isFeeLocked={!canEditLockedFee}
+                isAdminFeeEditable={canEditLockedFee}
                 initialEdit={true}
+                onSaveTreatmentFee={canEditLockedFee ? async (newFee) => {
+                  const res = await updateVisit(editTreatmentRow.visitId, { treatmentFee: newFee });
+                  if (res && !res.success) {
+                    toast.error(res.error || 'Failed to update treatment fee');
+                    throw new Error(res.error || 'Failed to update treatment fee');
+                  }
+                } : undefined}
                 onRegisterRollback={(fn) => { editTreatmentRollbackRef.current = fn; }}
                 onDone={async () => {
                   setEditTreatmentRow(null);

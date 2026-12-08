@@ -33,6 +33,8 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   const search = (query.search as string || '').trim().toLowerCase();
   const status = query.status as string;
   const date = query.date as string;
+  const startDate = (query.startDate as string || '').trim();
+  const endDate = (query.endDate as string || '').trim();
   const doctor = query.doctor as string;
   const source = query.source as string;
   const procedure = (query.procedure as string || '').trim().toLowerCase();
@@ -307,9 +309,17 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   }
 
   // Date filter
-  if (date && date !== 'all-dates') {
+  if (date === 'custom' || startDate || endDate) {
+    if (startDate && endDate) {
+      filtered = filtered.filter(u => u.date >= startDate && u.date <= endDate);
+    } else if (startDate) {
+      filtered = filtered.filter(u => u.date >= startDate);
+    } else if (endDate) {
+      filtered = filtered.filter(u => u.date <= endDate);
+    }
+  } else if (date && date !== 'all-dates') {
     const today = new Date();
-    const formatStr = (d: Date) => d.toISOString().split('T')[0];
+    const formatStr = (d: Date) => d.toLocaleDateString('en-CA');
     const todayStr = formatStr(today);
 
     if (date === 'today') {

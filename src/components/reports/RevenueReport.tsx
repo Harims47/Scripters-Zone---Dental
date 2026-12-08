@@ -11,6 +11,7 @@ import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import toast from 'react-hot-toast'
 import type { RevenueReportResponse, RevenueReportItem } from '../../types/reports'
 import type { DateRangeState } from './ReportDateRange'
+import { getPaymentStatusBadgeClass } from '../../lib/paymentStatus'
 
 interface RevenueReportProps {
   dateRange: DateRangeState
@@ -130,7 +131,7 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
       accessorKey: 'paymentStatus',
       cell: ({ row }) => (
         <div className="text-center">
-          <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">{row.original.paymentStatus}</Badge>
+          <Badge className={getPaymentStatusBadgeClass(row.original.paymentStatus)}>{row.original.paymentStatus}</Badge>
         </div>
       )
     },
@@ -198,13 +199,20 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="bg-white p-4 rounded-xl border border-slate-100 flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold text-slate-500 uppercase">Paid Visits</div>
             <div className="text-xl font-bold text-emerald-700">{s?.paidVisits || 0}</div>
           </div>
           <CheckCircle2 className="w-6 h-6 text-emerald-500 opacity-70" />
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-100 flex items-center justify-between">
+          <div>
+            <div className="text-xs font-semibold text-slate-500 uppercase">Nil Paid Visits</div>
+            <div className="text-xl font-bold text-slate-700">{s?.nilPaidVisits || 0}</div>
+          </div>
+          <CheckCircle2 className="w-6 h-6 text-slate-400 opacity-70" />
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-100 flex items-center justify-between">
           <div>

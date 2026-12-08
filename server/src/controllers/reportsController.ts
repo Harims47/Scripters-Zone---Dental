@@ -158,6 +158,7 @@ export const exportVisitsReport = async (req: Request, res: Response, next: Next
       { key: 'doctorName', label: 'Doctor' },
       { key: 'reasonForVisit', label: 'Reason for Visit' },
       { key: 'status', label: 'Status' },
+      { key: 'paymentStatus', label: 'Payment Status' },
       { key: 'amountDue', label: 'Actual Amount' },
       { key: 'auditAmount', label: 'Audit Amount' },
       { key: 'totalPaid', label: 'Total Paid' },

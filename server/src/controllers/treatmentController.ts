@@ -818,10 +818,13 @@ export const updateTreatmentSitting = async (
         : null;
     if (followUpInstructions !== undefined)
       updateData.followUpInstructions = followUpInstructions;
+    const actingDoctorId = (req.user as any)?.staffId || (req.user as any)?.id || null;
     if (doctorId !== undefined) {
       updateData.doctorId = doctorId;
+    } else if (actingDoctorId) {
+      updateData.doctorId = actingDoctorId;
     } else if (!session.doctorId) {
-      updateData.doctorId = (req.user as any)?.staffId || (req.user as any)?.id || null;
+      updateData.doctorId = null;
     }
     if (visitId !== undefined) updateData.visitId = visitId;
     if (status !== undefined) updateData.status = status;
@@ -921,7 +924,7 @@ export const completeTreatmentSitting = async (
         status: "Completed",
         actualDate: sessionCompletionTs,
         visitId: visitId || session.visitId,
-        doctorId: doctorId || session.doctorId || (req.user as any)?.staffId || (req.user as any)?.id || null,
+        doctorId: doctorId || (req.user as any)?.staffId || session.doctorId || (req.user as any)?.id || null,
         workPerformed: workPerformed || session.workPerformed,
         clinicalNotes:
           clinicalNotes !== undefined ? clinicalNotes : session.clinicalNotes,

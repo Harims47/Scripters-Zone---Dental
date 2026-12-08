@@ -165,6 +165,7 @@ export function TreatmentPlanUI({
   targetItemId,
   targetSessionId,
   isFeeLocked = false,
+  isAdminFeeEditable = false,
   patientAge
 }: {
   patientId: string;
@@ -180,6 +181,7 @@ export function TreatmentPlanUI({
   targetItemId?: string | null;
   targetSessionId?: string | null;
   isFeeLocked?: boolean;
+  isAdminFeeEditable?: boolean;
   patientAge?: number;
 }) {
   const [plan, setPlan] = useState<TreatmentPlan | null>(null);
@@ -1826,16 +1828,22 @@ export function TreatmentPlanUI({
               <div className="space-y-0.5">
                 <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
                   <span>Total Treatment Fee (₹)</span>
-                  {isFeeLocked && (
+                  {isFeeLocked ? (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
                       <Lock className="w-2.5 h-2.5 text-amber-700" /> Fee Locked (Patient at Reception)
                     </span>
-                  )}
+                  ) : isAdminFeeEditable ? (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                      Head Doctor / Admin Editable
+                    </span>
+                  ) : null}
                 </label>
                 <p className="text-[10px] text-slate-500">
                   {isFeeLocked
                     ? 'Total fee is locked because this patient is already at Reception. Only procedures can be updated.'
-                    : 'Applicable procedure or treatment charge for this clinical consultation'}
+                    : isAdminFeeEditable
+                      ? 'Head Doctor / Admin access enabled: you can adjust the total treatment fee at this stage.'
+                      : 'Applicable procedure or treatment charge for this clinical consultation'}
                 </p>
               </div>
 

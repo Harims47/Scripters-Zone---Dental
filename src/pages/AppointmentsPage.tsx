@@ -78,7 +78,10 @@ export function AppointmentsPage() {
   const [filterSource, setFilterSource] = useState<'all' | 'direct' | 'sitting'>('all')
   const [filterProcedure, setFilterProcedure] = useState('all-procedures')
   const [filterDoctor, setFilterDoctor] = useState<string>(defaultDoctorFilter)
+  const todayStr = new Date().toLocaleDateString('en-CA')
   const [filterDate, setFilterDate] = useState('all-dates')
+  const [customStartDate, setCustomStartDate] = useState(todayStr)
+  const [customEndDate, setCustomEndDate] = useState(todayStr)
   const [catalogProcedures, setCatalogProcedures] = useState<string[]>([])
 
   // Auto-prefill doctor filter for Duty Doctor once resolved
@@ -140,12 +143,15 @@ export function AppointmentsPage() {
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }))
-  }, [debouncedSearch, filterSource, filterProcedure, filterDoctor, filterDate])
+  }, [debouncedSearch, filterSource, filterProcedure, filterDoctor, filterDate, customStartDate, customEndDate])
 
-  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fProcedure: string, fDate: string, fDoctor: string) => {
+  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fProcedure: string, fDate: string, fDoctor: string, fStart?: string, fEnd?: string) => {
     setIsLoading(true)
     try {
-      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}&doctor=${encodeURIComponent(fDoctor)}`)
+      const dateParams = fDate === 'custom'
+        ? `&startDate=${encodeURIComponent(fStart || '')}&endDate=${encodeURIComponent(fEnd || '')}`
+        : ''
+      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}&doctor=${encodeURIComponent(fDoctor)}${dateParams}`)
       const payload = res as any
       if (payload.data && payload.meta) {
         const mappedData: AppointmentRow[] = payload.data.map((a: any) => ({
@@ -178,8 +184,8 @@ export function AppointmentsPage() {
   }, [])
 
   useEffect(() => {
-    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor)
-  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor, fetchAppointments])
+    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate)
+  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate, fetchAppointments])
 
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -402,7 +408,8 @@ export function AppointmentsPage() {
               source: filterSource,
               procedure: filterProcedure,
               doctor: filterDoctor,
-              date: filterDate
+              date: filterDate,
+              ...(filterDate === 'custom' ? { startDate: customStartDate, endDate: customEndDate } : {})
             }).toString();
             api.download(`/api/appointments/export?${query}`, `appointments_export.${format}`);
           }
@@ -449,7 +456,34 @@ export function AppointmentsPage() {
               <option value="today">Today</option>
               <option value="tomorrow">Tomorrow</option>
               <option value="next-7-days">Next 7 Days</option>
+              <option value="custom">Custom Date</option>
             </select>
+            {filterDate === 'custom' && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={e => {
+                    const nextStart = e.target.value
+                    setCustomStartDate(nextStart)
+                    if (!customEndDate || customEndDate === customStartDate || customEndDate < nextStart) {
+                      setCustomEndDate(nextStart)
+                    }
+                  }}
+                  aria-label="Custom start date"
+                  className="h-9 rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-2.5 text-sm shadow-sm font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-ring"
+                />
+                <span className="text-xs text-slate-400 font-medium">to</span>
+                <input
+                  type="date"
+                  value={customEndDate}
+                  min={customStartDate}
+                  onChange={e => setCustomEndDate(e.target.value)}
+                  aria-label="Custom end date"
+                  className="h-9 rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-2.5 text-sm shadow-sm font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-ring"
+                />
+              </div>
+            )}
           </>
         }
       />

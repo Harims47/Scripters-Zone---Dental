@@ -114,7 +114,7 @@ export const updateConsultation = async (req: Request, res: Response, next: Next
       return res.status(403).json({ error: 'You are not the owner of this consultation' });
     }
 
-    if (existing.status === 'Completed') {
+    if (existing.status === 'Completed' && existing.visit?.status !== 'WITH_DOCTOR') {
       return res.status(409).json({ error: 'Cannot edit a completed consultation' });
     }
 
@@ -128,10 +128,12 @@ export const updateConsultation = async (req: Request, res: Response, next: Next
     const result = await prisma.$transaction(async (tx) => {
       const consultation = await tx.consultation.update({
         where: { id },
-        data: { 
-          reasonForVisit, 
-          clinicalNotes, 
-          consultationFee, 
+        data: {
+          ...(isAssignedDoctor && existing.doctorId !== doctorId ? { doctorId } : {}),
+          ...(existing.status === 'Completed' && existing.visit?.status === 'WITH_DOCTOR' ? { status: 'In Progress' } : {}),
+          reasonForVisit,
+          clinicalNotes,
+          consultationFee,
           treatmentFee,
           ...(consultationWaiverReason !== undefined && { consultationWaiverReason }),
           ...(treatmentWaiverReason !== undefined && { treatmentWaiverReason })
@@ -185,8 +187,11 @@ export const completeConsultation = async (req: Request, res: Response, next: Ne
       return res.status(409).json({ error: 'Visit is not in WITH_DOCTOR state' });
     }
 
-    // Check doctor ownership if consultation exists (Head Doctor can complete any consultation; Duty Doctor must own it)
-    if (visit.consultation && req.user?.role === 'Duty Doctor' && visit.consultation.doctorId !== doctorId) {
+    // Check doctor ownership if consultation exists (Head Doctor, original creator, or currently assigned transferred doctor)
+    const isHeadDoctor = req.user?.role === 'Head Doctor';
+    const isOwner = visit.consultation?.doctorId === doctorId;
+    const isAssignedDoctor = visit.doctorId === doctorId || visit.queueEntry?.assignedDoctorId === doctorId;
+    if (visit.consultation && !isHeadDoctor && !isOwner && !isAssignedDoctor) {
       return res.status(403).json({ error: 'You are not the doctor for this consultation' });
     }
 
@@ -202,11 +207,14 @@ export const completeConsultation = async (req: Request, res: Response, next: Ne
       : undefined;
 
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Finalize Consultation if exists
+      // 1. Finalize Consultation if exists (ensure ownership reflects assigned/completing doctor)
       if (visit.consultation) {
         await tx.consultation.update({
           where: { id: visit.consultation.id },
-          data: { status: 'Completed' }
+          data: {
+            status: 'Completed',
+            ...(visit.doctorId ? { doctorId: visit.doctorId } : doctorId ? { doctorId } : {})
+          }
         });
       }
 
@@ -214,7 +222,10 @@ export const completeConsultation = async (req: Request, res: Response, next: Ne
       if (visit.prescription) {
         await tx.prescription.update({
           where: { id: visit.prescription.id },
-          data: { status: 'Finalized' }
+          data: {
+            status: 'Finalized',
+            ...(visit.doctorId ? { doctorId: visit.doctorId } : doctorId ? { doctorId } : {})
+          }
         });
       }
 

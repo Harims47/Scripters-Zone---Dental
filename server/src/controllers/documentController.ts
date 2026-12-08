@@ -9,6 +9,7 @@ import {
 } from '../services/documentService';
 import { getClinicBranding } from '../services/pdf/clinicBranding';
 import { JWT_SECRET } from '../config/authConfig';
+import { deriveInvoicePaymentLabel } from '../utils/paymentStatusHelper';
 
 /**
  * Generates a tamper-proof cryptographic token for a given document type and visit/entity ID.
@@ -280,7 +281,7 @@ export async function buildReceiptPDFBuffer(
   let calculatedMedicineCost = 0;
   if (visit.dispensing && visit.dispensing.items) {
     calculatedMedicineCost = visit.dispensing.items.reduce(
-      (sum: number, item: any) => sum + ((item.dispensedQuantity || item.prescribedQuantity || 0) * (item.medicine?.unitPrice || 0)),
+      (sum: number, item: any) => sum + ((item.dispensedQuantity ?? item.prescribedQuantity ?? 0) * (item.medicine?.unitPrice || 0)),
       0
     );
   }
@@ -346,7 +347,7 @@ export async function buildReceiptPDFBuffer(
     totalPaymentsCount: isAudit ? 1 : Math.max(1, validPayments.length),
     paymentMethod: payment.method || 'Cash',
     paymentDate: payment.date ? new Date(payment.date).toISOString() : (payment.createdAt ? new Date(payment.createdAt).toISOString() : new Date().toISOString()),
-    paymentStatus: isAudit ? 'Paid' : (isPartial ? 'Partially Paid' : 'Paid'),
+    paymentStatus: (totalAmount === 0 && amountPaid === 0) ? 'Nil Paid' : (isAudit ? 'Paid' : (isPartial ? 'Partially Paid' : 'Paid')),
     paymentNotes: payment.notes || undefined,
     receiptNo,
     receivedBy,
@@ -433,18 +434,20 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
   const treatmentFee = visit.treatmentFee || 0;
 
   let calculatedMedicineCost = 0;
-  const medicines = (visit.dispensing?.items || []).map((item: any) => {
-    const qty = item.dispensedQuantity || item.prescribedQuantity || 0;
-    const unitPrice = item.medicine?.unitPrice || 0;
-    const total = qty * unitPrice;
-    calculatedMedicineCost += total;
-    return {
-      name: item.medicine?.name || 'Medicine',
-      quantity: qty,
-      unitPrice,
-      total
-    };
-  });
+  const medicines = (visit.dispensing?.items || [])
+    .map((item: any) => {
+      const qty = item.dispensedQuantity ?? item.prescribedQuantity ?? 0;
+      const unitPrice = item.medicine?.unitPrice || 0;
+      const total = qty * unitPrice;
+      calculatedMedicineCost += total;
+      return {
+        name: item.medicine?.name || 'Medicine',
+        quantity: qty,
+        unitPrice,
+        total
+      };
+    })
+    .filter((m: any) => m.quantity > 0);
 
   const medicineCost = visit.medicineCost ?? calculatedMedicineCost;
   const discount = visit.discount || 0;
@@ -468,7 +471,7 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
     amount: p.amount || 0
   }));
 
-  const status = amountDue === 0 ? 'Fully Paid' : paidTotal > 0 ? 'Partially Paid' : 'Unpaid';
+  const status = deriveInvoicePaymentLabel(amountDue, paidTotal, totalAmount);
   const invoiceNumber = `INV-${visit.id.substring(0, 8).toUpperCase()}`;
 
   const branding = getClinicBranding();

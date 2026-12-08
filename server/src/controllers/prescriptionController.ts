@@ -31,17 +31,23 @@ export const upsertPrescription = async (req: Request, res: Response, next: Next
       let prescriptionId = visit.prescription?.id;
 
       if (visit.prescription) {
-        if (visit.prescription.doctorId !== doctorId) {
+        const isHeadDoctor = (req as any).user?.role === 'Head Doctor';
+        const isOwner = visit.prescription.doctorId === doctorId;
+        const isAssignedDoctor = visit.doctorId === doctorId;
+        if (!isHeadDoctor && !isOwner && !isAssignedDoctor) {
           throw { status: 403, message: 'You are not the owner of this prescription' };
         }
         if (visit.prescription.status !== 'Draft') {
           throw { status: 409, message: 'Cannot edit a finalized or dispensed prescription' };
         }
         
-        // Update prescription and replace items
+        // Update prescription (transfer doctorId to assigned/editing doctor if reassigned) and replace items
         await tx.prescription.update({
           where: { id: prescriptionId },
-          data: { notes: notes || '' }
+          data: {
+            notes: notes || '',
+            ...(isAssignedDoctor && !isOwner ? { doctorId } : {})
+          }
         });
 
         await tx.prescriptionItem.deleteMany({ where: { prescriptionId } });
