@@ -124,6 +124,15 @@ export function DataTable<TData, TValue>({
     return [selectColumn, ...columns];
   }, [columns, selectable]);
 
+  // Clamp pageIndex only if total filtered pages shrink below the active page
+  React.useEffect(() => {
+    if (manualPagination || externalState?.pagination) return;
+    const totalPages = Math.max(1, Math.ceil(data.length / pagination.pageSize));
+    if (pagination.pageIndex >= totalPages) {
+      setPagination(prev => ({ ...prev, pageIndex: Math.max(0, totalPages - 1) }));
+    }
+  }, [data.length, pagination.pageSize, pagination.pageIndex, manualPagination, externalState?.pagination]);
+
   const table = useReactTable({
     data,
     columns: finalColumns,
@@ -131,6 +140,7 @@ export function DataTable<TData, TValue>({
     manualPagination,
     manualSorting,
     manualFiltering,
+    autoResetPageIndex: false,
     state: {
       sorting,
       columnFilters,

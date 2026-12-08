@@ -3,6 +3,39 @@ import { prisma } from '../db';
 import { getAnchorDateForDay, getDayQueryBounds, isPastDateStr } from '../utils/visitDateHelper';
 import { deriveVisitPaymentLabel } from '../utils/paymentStatusHelper';
 
+const dayTokenLocks = new Map<string, Promise<unknown>>();
+
+async function withDayTokenLock<T>(dateStr: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const key = dateStr || new Date().toLocaleDateString('en-CA');
+  const prev = dayTokenLocks.get(key) || Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const tail = prev.catch(() => {}).then(() => gate);
+  dayTokenLocks.set(key, tail);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (dayTokenLocks.get(key) === tail) {
+      dayTokenLocks.delete(key);
+    }
+  }
+}
+
+async function getNextQueuePositionForDay(tx: any, startOfDay: Date, endOfDay: Date): Promise<number> {
+  const agg = await tx.queueEntry.aggregate({
+    _max: { position: true },
+    where: {
+      OR: [
+        { createdAt: { gte: startOfDay, lte: endOfDay } },
+        { visit: { visitDate: { gte: startOfDay, lte: endOfDay } } }
+      ]
+    }
+  });
+  return (agg?._max?.position || 0) + 1;
+}
+
 const checkActiveVisit = async (patientId: string, dateStr?: string) => {
   const { start, end } = getDayQueryBounds(dateStr);
 
@@ -37,17 +70,10 @@ export const startWalkInVisit = async (req: Request, res: Response, next: NextFu
     const hasActive = await checkActiveVisit(patientId, isBackdated ? visitDate : undefined);
     if (hasActive) return res.status(409).json({ error: 'This patient already has an active visit on this date.' });
 
-    // Atomic transaction
-    const result = await prisma.$transaction(async (tx) => {
+    // Atomic serialized transaction so concurrent check-ins or prior deletions never duplicate a token number
+    const result = await withDayTokenLock(isBackdated ? visitDate : undefined, () => prisma.$transaction(async (tx) => {
       const { start: startOfDay, end: endOfDay } = getDayQueryBounds(isBackdated ? visitDate : undefined);
-      const position = await tx.queueEntry.count({
-        where: {
-          OR: [
-            { createdAt: { gte: startOfDay, lte: endOfDay } },
-            { visit: { visitDate: { gte: startOfDay, lte: endOfDay } } }
-          ]
-        }
-      }) + 1;
+      const position = await getNextQueuePositionForDay(tx, startOfDay, endOfDay);
       const eventTimestamp = isBackdated ? getAnchorDateForDay(visitDate, position) : new Date();
       const arrivalTime = eventTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -76,7 +102,7 @@ export const startWalkInVisit = async (req: Request, res: Response, next: NextFu
       });
 
       return visit;
-    });
+    }));
 
     return res.status(201).json(result);
   } catch (error) {
@@ -115,17 +141,10 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
       return res.status(409).json({ error: 'This patient already has an active visit on this date.' });
     }
 
-    // Atomic transaction
-    const result = await prisma.$transaction(async (tx) => {
+    // Atomic serialized transaction so concurrent check-ins or prior deletions never duplicate a token number
+    const result = await withDayTokenLock(isBackdated ? effectiveDateStr : undefined, () => prisma.$transaction(async (tx) => {
       const { start: startOfDay, end: endOfDay } = getDayQueryBounds(isBackdated ? effectiveDateStr : undefined);
-      const position = await tx.queueEntry.count({
-        where: {
-          OR: [
-            { createdAt: { gte: startOfDay, lte: endOfDay } },
-            { visit: { visitDate: { gte: startOfDay, lte: endOfDay } } }
-          ]
-        }
-      }) + 1;
+      const position = await getNextQueuePositionForDay(tx, startOfDay, endOfDay);
       const eventTimestamp = isBackdated ? getAnchorDateForDay(effectiveDateStr, position) : new Date();
       const arrivalTime = eventTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -163,7 +182,7 @@ export const checkInAppointment = async (req: Request, res: Response, next: Next
       });
 
       return visit;
-    });
+    }));
 
     return res.status(201).json(result);
   } catch (error) {
@@ -445,14 +464,11 @@ export const transferVisits = async (req: Request, res: Response, next: NextFunc
   try {
     const { visitIds, targetDate, reason, isPriority } = req.body;
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await withDayTokenLock(targetDate, () => prisma.$transaction(async (tx) => {
       const transferredAppointments: any[] = [];
 
-      const targetStart = new Date(`${targetDate}T00:00:00.000Z`);
-      const targetEnd = new Date(`${targetDate}T23:59:59.999Z`);
-      const existingTargetCount = await tx.queueEntry.count({
-        where: { createdAt: { gte: targetStart, lte: targetEnd } }
-      });
+      const { start: targetStart, end: targetEnd } = getDayQueryBounds(targetDate);
+      const basePosition = await getNextQueuePositionForDay(tx, targetStart, targetEnd);
 
       for (let i = 0; i < visitIds.length; i++) {
         const visitId = visitIds[i];
@@ -465,7 +481,7 @@ export const transferVisits = async (req: Request, res: Response, next: NextFunc
 
         const transferReason = reason || 'Transferred from previous day queue due to clinic wait time';
         const priorityTime = `09:${String(i * 10).padStart(2, '0')}`; // Priority morning time slot
-        const nextPosition = existingTargetCount + i + 1; // 1, 2, ...
+        const nextPosition = basePosition + i;
 
         // 1. Create priority appointment for target date (unassigned doctor so reception assigns for the day)
         const newAppt = await tx.appointment.create({
@@ -527,7 +543,7 @@ export const transferVisits = async (req: Request, res: Response, next: NextFunc
       }
 
       return transferredAppointments;
-    });
+    }));
 
     return res.status(200).json({
       success: true,

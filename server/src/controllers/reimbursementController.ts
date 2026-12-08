@@ -33,7 +33,7 @@ async function generateDocumentNumber(tx: any): Promise<string> {
 export const getReimbursements = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 10));
+    const limit = Math.min(10000, Math.max(1, parseInt(req.query.limit as string) || 10));
     const search = (req.query.search as string || '').trim();
     const skip = (page - 1) * limit;
 

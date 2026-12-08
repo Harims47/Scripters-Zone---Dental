@@ -1056,6 +1056,7 @@ export function LabPage() {
                                 {[5, 10, 25, 50, 100].map((sz) => (
                                   <option key={sz} value={sz}>{sz}</option>
                                 ))}
+                                <option value={10000}>All</option>
                               </select>
                             </div>
                             <div className="flex w-[100px] items-center justify-center text-sm font-medium text-slate-700">

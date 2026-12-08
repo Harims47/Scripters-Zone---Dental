@@ -233,7 +233,7 @@ export function buildVisitsWhereClause(params: VisitsFilterParams) {
 
 export async function getVisitsReportData(params: VisitsFilterParams) {
   const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
+  const limit = Math.max(1, Math.min(10000, Number(params.limit) || 10));
   const skip = (page - 1) * limit;
 
   const where = buildVisitsWhereClause(params);
@@ -409,7 +409,7 @@ export function buildRevenueWhereClause(params: RevenueFilterParams) {
 
 export async function getRevenueReportData(params: RevenueFilterParams) {
   const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
+  const limit = Math.max(1, Math.min(10000, Number(params.limit) || 10));
   const skip = (page - 1) * limit;
 
   const where = buildRevenueWhereClause(params);
@@ -622,7 +622,7 @@ export interface PatientsFilterParams {
 
 export async function getPatientsReportData(params: PatientsFilterParams) {
   const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
+  const limit = Math.max(1, Math.min(10000, Number(params.limit) || 10));
   const skip = (page - 1) * limit;
 
   const { startDate, endDate } = parseDateRange(params.startDate, params.endDate);
@@ -808,7 +808,7 @@ export interface TreatmentsFilterParams {
 
 export async function getTreatmentsReportData(params: TreatmentsFilterParams) {
   const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
+  const limit = Math.max(1, Math.min(10000, Number(params.limit) || 10));
   const skip = (page - 1) * limit;
 
   const { startDate, endDate } = parseDateRange(params.startDate, params.endDate);
@@ -1079,7 +1079,7 @@ export interface MedicineReportFilterParams {
 
 export async function getMedicinesReportData(params: MedicineReportFilterParams) {
   const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
+  const limit = Math.max(1, Math.min(10000, Number(params.limit) || 10));
   const skip = (page - 1) * limit;
 
   const { startDate, endDate } = parseDateRange(params.startDate, params.endDate);
@@ -1251,7 +1251,7 @@ export function buildInventoryWhereClause(params: InventoryMovementsFilterParams
 
 export async function getInventoryMovementsReportData(params: InventoryMovementsFilterParams) {
   const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
+  const limit = Math.max(1, Math.min(10000, Number(params.limit) || 10));
   const skip = (page - 1) * limit;
 
   const where = buildInventoryWhereClause(params);
@@ -1374,7 +1374,7 @@ export function buildProcurementWhereClause(params: ProcurementFilterParams) {
 
 export async function getProcurementReportData(params: ProcurementFilterParams) {
   const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(params.limit) || 10));
+  const limit = Math.max(1, Math.min(10000, Number(params.limit) || 10));
   const skip = (page - 1) * limit;
 
   const where = buildProcurementWhereClause(params);
@@ -1695,7 +1695,7 @@ export async function getLabReportData(params: LabReportFilterParams) {
   }
 
   const page = Math.max(1, parseInt(params.page || '1', 10));
-  const limit = Math.min(100, Math.max(1, parseInt(params.limit || '10', 10)));
+  const limit = Math.min(10000, Math.max(1, parseInt(params.limit || '10', 10)));
   const skip = (page - 1) * limit;
 
   const allMatching = await prisma.labRequest.findMany({

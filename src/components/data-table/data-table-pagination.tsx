@@ -59,23 +59,37 @@ export function DataTablePagination<TData>({
       <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 lg:gap-8 w-full sm:w-auto">
         <div className="flex items-center space-x-2">
           <p className="text-sm font-medium whitespace-nowrap">Rows per page</p>
-          <Select
-            value={`${table.getState().pagination.pageSize}`}
-            onValueChange={(value) => {
-              table.setPageSize(Number(value))
-            }}
-          >
-            <SelectTrigger className="h-8 w-[70px]">
-              <SelectValue placeholder={table.getState().pagination.pageSize} />
-            </SelectTrigger>
-            <SelectContent side="top">
-              {[10, 25, 50, 100].map((pageSize) => (
-                <SelectItem key={pageSize} value={`${pageSize}`}>
-                  {pageSize}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {(() => {
+            const ALL_PAGE_SIZE = 10000;
+            const currentSize = table.getState().pagination.pageSize;
+            const selectValue = currentSize >= ALL_PAGE_SIZE ? 'all' : `${currentSize}`;
+            return (
+              <Select
+                value={selectValue}
+                onValueChange={(value) => {
+                  table.setPageIndex(0);
+                  if (value === 'all') {
+                    const effectiveAll = Math.max(ALL_PAGE_SIZE, totalRecords ?? table.getFilteredRowModel().rows.length);
+                    table.setPageSize(effectiveAll);
+                  } else {
+                    table.setPageSize(Number(value));
+                  }
+                }}
+              >
+                <SelectTrigger className="h-8 min-w-[74px] w-auto px-2.5">
+                  <SelectValue>{currentSize >= ALL_PAGE_SIZE ? 'All' : currentSize}</SelectValue>
+                </SelectTrigger>
+                <SelectContent side="top">
+                  {[10, 25, 50, 100].map((pageSize) => (
+                    <SelectItem key={pageSize} value={`${pageSize}`}>
+                      {pageSize}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="all">All</SelectItem>
+                </SelectContent>
+              </Select>
+            );
+          })()}
         </div>
         <div className="flex w-[100px] items-center justify-center text-sm font-medium">
           Page {currentPage} of {pageCount}

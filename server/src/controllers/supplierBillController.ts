@@ -27,7 +27,7 @@ export const getSupplierBills = async (req: Request, res: Response, next: NextFu
   try {
     const { supplierId, purchaseOrderId, status, search, page = '1', limit = '50' } = req.query;
     const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
-    const limitNum = Math.max(1, Math.min(100, parseInt(limit as string, 10) || 50));
+    const limitNum = Math.max(1, Math.min(10000, parseInt(limit as string, 10) || 50));
     const skip = (pageNum - 1) * limitNum;
 
     const where: any = {};
