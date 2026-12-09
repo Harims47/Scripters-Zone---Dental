@@ -536,7 +536,7 @@ export const exportAppointments = async (req: Request, res: Response, next: Next
       { key: 'doctorName', label: 'Doctor' },
       { key: 'date', label: 'Date' },
       { key: 'time', label: 'Time' },
-      { key: 'procedure', label: 'Procedure / Purpose' },
+      { key: 'procedure', label: 'Procedure' },
       { key: 'sittingInfo', label: 'Sitting Details' },
       { key: 'status', label: 'Status' }
     ];

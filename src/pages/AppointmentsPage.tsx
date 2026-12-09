@@ -298,7 +298,7 @@ export function AppointmentsPage() {
       )
     },
     {
-      header: "Date & Time",
+      header: "Date",
       accessorKey: "date",
       cell: ({ row }) => {
         const isSitting = row.original.source === 'CLINICAL_SITTING';
@@ -338,7 +338,7 @@ export function AppointmentsPage() {
       }
     },
     {
-      header: "Procedure / Purpose",
+      header: "Procedure",
       accessorKey: "procedureName",
       cell: ({ row }) => (
         <div>
