@@ -101,7 +101,7 @@ export const getPatientHistory = async (req: Request, res: Response, next: NextF
     // Format visits with authoritative financial summary and doctor info
     const formattedVisits = visits.map(v => {
       const doctor = v.doctorId ? doctorMap.get(v.doctorId) || null : null;
-      
+
       // Calculate financial summary from authoritative visit and payment records
       // Notice: every payment row is preserved in v.payments
       const totalPaid = v.payments.reduce((sum, p) => sum + (p.amount || 0), 0);
@@ -207,7 +207,7 @@ export const getHistoricalVisit = async (req: Request, res: Response, next: Next
     });
 
     if (!visit) return res.status(404).json({ error: 'Visit not found' });
-    
+
     // Isolation Check
     if (visit.patientId !== patientId) {
       return res.status(404).json({ error: 'Visit does not belong to this patient' });
