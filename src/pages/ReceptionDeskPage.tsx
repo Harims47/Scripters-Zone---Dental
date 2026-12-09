@@ -23,6 +23,7 @@ import { PaymentMethodSelector } from '../components/payment/payment-components'
 import type { PaymentMethod } from '../components/payment/payment-components';
 import { HistoricalVisitDetails } from '../components/history/HistoricalVisitDetails';
 import { PatientClinicalSummary } from '../components/consultation/consultation-components';
+import { PatientAvatar } from '../components/patients/PatientPhotoModal';
 import { deriveVisitPaymentStatus, getPaymentStatusBadgeClass } from '../lib/paymentStatus';
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector';
 import { API_BASE_URL } from '../lib/api';
@@ -2439,13 +2440,12 @@ export function ReceptionDeskPage() {
                 <div className="space-y-4">
                   <div className="flex flex-col items-center justify-center mb-6 gap-2">
                     {editDrawerMode === 'view' ? (
-                      (regData as any).photoUrl ? (
-                        <img src={(regData as any).photoUrl} alt="Patient" className="w-24 h-24 rounded-md object-cover border-4 border-white shadow-sm" />
-                      ) : (
-                        <div className="w-24 h-24 rounded-md bg-slate-200 flex items-center justify-center text-slate-400 border-4 border-white shadow-sm">
-                          <Users className="w-10 h-10" />
-                        </div>
-                      )
+                      <PatientAvatar
+                        photoUrl={(regData as any).photoUrl || null}
+                        name={regData.name || 'Patient'}
+                        size="lg"
+                        showPreviewBadge={false}
+                      />
                     ) : (
                       isCameraOpen ? (
                         <CameraCapture
@@ -2459,7 +2459,12 @@ export function ReceptionDeskPage() {
                         <div className="flex flex-col items-center justify-center p-4 bg-slate-50 border border-slate-200 border-dashed rounded-xl w-full">
                           {(regData as any).photoUrl ? (
                             <div className="flex flex-col items-center gap-3">
-                              <img src={(regData as any).photoUrl} alt="Patient" className="w-24 h-24 rounded-md object-cover border-4 border-white shadow-sm" />
+                              <PatientAvatar
+                                photoUrl={(regData as any).photoUrl}
+                                name={regData.name || 'Patient'}
+                                size="lg"
+                                showPreviewBadge={false}
+                              />
                               <Button
                                 type="button"
                                 variant="outline"

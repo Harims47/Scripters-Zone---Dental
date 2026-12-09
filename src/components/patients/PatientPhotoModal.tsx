@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -203,6 +203,11 @@ export function PatientAvatar({
   fallbackClassName = ''
 }: PatientAvatarProps) {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [photoUrl])
 
   // Size Presets
   const sizeClasses = {
@@ -216,7 +221,7 @@ export function PatientAvatar({
   const initial = (name || 'P').charAt(0).toUpperCase()
   const resolvedClass = className || sizeClasses[size] || sizeClasses.md
 
-  if (!photoUrl) {
+  if (!photoUrl || imgFailed) {
     return (
       <div
         className={`${resolvedClass} ${fallbackClassName || 'bg-teal-50 text-teal-700 font-bold border border-teal-100/80 shadow-sm'} flex items-center justify-center select-none shrink-0`}
@@ -238,6 +243,7 @@ export function PatientAvatar({
         <img
           src={photoUrl}
           alt={name}
+          onError={() => setImgFailed(true)}
           className={`w-full h-full object-cover rounded-[inherit] border border-slate-200/80 shadow-sm transition-transform duration-150 group-hover:brightness-95 ${imgClassName}`}
         />
 

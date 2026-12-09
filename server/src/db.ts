@@ -517,6 +517,21 @@ export function syncDatabaseSchema(): Promise<void> {
     await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `operation` VARCHAR(191) NULL', 'SystemErrorLog.operation');
     await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `dbErrorCode` VARCHAR(191) NULL', 'SystemErrorLog.dbErrorCode');
 
+    // 7b. Optional StoredFile table only created when MySQL BLOB backup is explicitly enabled
+    if (process.env.ENABLE_DB_FILE_BACKUP === 'true') {
+      await safeExecute(
+        `CREATE TABLE IF NOT EXISTS \`StoredFile\` (
+          \`urlPath\` VARCHAR(255) NOT NULL,
+          \`mimeType\` VARCHAR(64) NOT NULL,
+          \`fileSize\` INTEGER NOT NULL DEFAULT 0,
+          \`data\` LONGBLOB NOT NULL,
+          \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (\`urlPath\`)
+        ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+        'StoredFile table'
+      );
+    }
+
     // 8. Ensure master treatment procedures (POST & CORE + RCT, etc.) exist in TreatmentCatalog
     try {
       const defaultCatalogs = (await import('./constants/masterCatalogs.json')).default;

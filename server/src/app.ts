@@ -102,12 +102,36 @@ app.use(cors({
   credentials: true,
 }));
 
-// Static uploads serving for dental images & patient photos
-import { getUploadsRootDir } from './services/fileStorageService';
-app.use('/uploads', express.static(getUploadsRootDir(), {
-  maxAge: '7d',
-  immutable: true
-}));
+// Static uploads serving for dental images & patient photos (checks all candidate upload roots; optional DB fallback)
+import {
+  getUploadsRootDir,
+  getCandidateUploadsDirs,
+  getStoredFileFromDb,
+  backfillLocalUploadsToDb,
+  syncLegacyUploadsToPrivateStorage,
+  isDbFileBackupEnabled
+} from './services/fileStorageService';
+for (const uploadsDir of getCandidateUploadsDirs()) {
+  app.use('/uploads', express.static(uploadsDir, {
+    maxAge: '7d',
+    immutable: true
+  }));
+}
+app.use('/uploads', async (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  if (isDbFileBackupEnabled()) {
+    const cleanRel = (req.path || '').split('?')[0];
+    if (cleanRel && cleanRel !== '/') {
+      const stored = await getStoredFileFromDb(`/uploads${cleanRel.startsWith('/') ? cleanRel : `/${cleanRel}`}`);
+      if (stored) {
+        res.setHeader('Content-Type', stored.mimeType);
+        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+        return res.send(stored.data);
+      }
+    }
+  }
+  return res.status(404).end();
+});
 
 // Capture all backend 4xx/5xx failures privately in SystemErrorLog
 app.use(responseErrorCaptureMiddleware);
@@ -218,6 +242,20 @@ async function boot() {
     await syncDatabaseSchema();
   } catch (err: any) {
     console.warn('[Startup Schema Sync] Non-blocking schema sync notice:', err.message);
+  }
+
+  try {
+    const activeUploadsDir = getUploadsRootDir();
+    console.log(`[FileStorage] Active uploads directory: ${activeUploadsDir}`);
+    const copiedCount = syncLegacyUploadsToPrivateStorage();
+    if (copiedCount > 0) {
+      console.log(`[FileStorage] Synced ${copiedCount} legacy upload(s) into ${activeUploadsDir}`);
+    }
+    if (isDbFileBackupEnabled()) {
+      backfillLocalUploadsToDb().catch(() => {});
+    }
+  } catch (err: any) {
+    console.warn('[FileStorage] Startup uploads init notice:', err?.message || err);
   }
 
   const server = app.listen(port, '0.0.0.0', () => {
