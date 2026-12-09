@@ -632,11 +632,17 @@ export function DentalImagingSection({
                     onClick={() => setViewerImage(image)}
                     className="relative h-40 bg-slate-950 flex items-center justify-center cursor-pointer overflow-hidden group/thumb"
                   >
-                    <img
-                      src={image.imageUrl}
-                      alt={image.title || image.fileName}
-                      className="max-h-full max-w-full object-contain group-hover/thumb:scale-105 transition-transform duration-200"
-                    />
+                    {image.imageUrl ? (
+                      <img
+                        src={image.imageUrl}
+                        alt={image.title || image.fileName}
+                        className="max-h-full max-w-full object-contain group-hover/thumb:scale-105 transition-transform duration-200"
+                      />
+                    ) : (
+                      <span className="text-xs text-slate-400 px-3 text-center">
+                        Image unavailable on server
+                      </span>
+                    )}
 
                     {/* Quick Hover Overlay */}
                     <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center gap-2">

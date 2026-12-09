@@ -224,6 +224,81 @@ export async function getStoredFileFromDb(urlPath: string): Promise<{ mimeType: 
 }
 
 /**
+ * Checks whether a relative `/uploads/...` URL exists on disk in any candidate uploads folder.
+ */
+export function storedUploadExistsOnDisk(
+  urlPath?: string | null,
+  candidateDirs: string[] = getCandidateUploadsDirs()
+): boolean {
+  if (!urlPath || !urlPath.startsWith('/uploads/')) {
+    return true;
+  }
+  const relativePart = urlPath.replace(/^\/uploads\/?/, '').split('?')[0];
+  if (!relativePart || relativePart.includes('..')) {
+    return false;
+  }
+  for (const uploadsRoot of candidateDirs) {
+    const absoluteTarget = path.normalize(path.join(uploadsRoot, relativePart));
+    if (!absoluteTarget.startsWith(uploadsRoot)) continue;
+    if (fs.existsSync(absoluteTarget)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Strips missing `/uploads/...` URLs from outgoing GET JSON payloads without touching the DB,
+ * preventing browser 404 console spam while leaving DB records intact.
+ */
+export function stripMissingUploadUrlsInPayload(payload: unknown): void {
+  if (!payload || typeof payload !== 'object') return;
+  const candidateDirs = getCandidateUploadsDirs();
+  const existsCache = new Map<string, boolean>();
+  const visited = new WeakSet<object>();
+
+  const checkUrl = (url: string): boolean => {
+    const cached = existsCache.get(url);
+    if (cached !== undefined) return cached;
+    const exists = storedUploadExistsOnDisk(url, candidateDirs);
+    existsCache.set(url, exists);
+    return exists;
+  };
+
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (visited.has(node)) return;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+
+    const proto = Object.getPrototypeOf(node);
+    if (proto !== Object.prototype && proto !== null) return;
+
+    const record = node as Record<string, unknown>;
+    if (typeof record.photoUrl === 'string' && record.photoUrl.startsWith('/uploads/')) {
+      if (!checkUrl(record.photoUrl)) {
+        record.photoUrl = null;
+      }
+    }
+    if (typeof record.imageUrl === 'string' && record.imageUrl.startsWith('/uploads/')) {
+      if (!checkUrl(record.imageUrl)) {
+        record.imageUrl = '';
+      }
+    }
+
+    for (const val of Object.values(record)) {
+      walk(val);
+    }
+  };
+
+  walk(payload);
+}
+
+/**
  * Copies any existing image files from legacy upload folders (e.g. `App/uploads` or `server/uploads`)
  * into the active persistent uploads root (`/private/uploads` on GoDaddy) without overwriting existing files.
  */

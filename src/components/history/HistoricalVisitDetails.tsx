@@ -402,12 +402,18 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                         onClick={() => setViewerImage(img)}
                         className="relative h-44 bg-slate-950 flex items-center justify-center cursor-pointer overflow-hidden group/thumb select-none"
                       >
-                        <img
-                          src={img.imageUrl}
-                          alt={img.title || img.fileName}
-                          className="max-h-full max-w-full object-contain group-hover/thumb:scale-105 transition-transform duration-200"
-                          loading="lazy"
-                        />
+                        {img.imageUrl ? (
+                          <img
+                            src={img.imageUrl}
+                            alt={img.title || img.fileName}
+                            className="max-h-full max-w-full object-contain group-hover/thumb:scale-105 transition-transform duration-200"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="text-xs text-slate-400 px-3 text-center">
+                            Image unavailable on server
+                          </span>
+                        )}
 
                         {/* Floating hover overlay */}
                         <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center gap-2">

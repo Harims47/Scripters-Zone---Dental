@@ -2573,7 +2573,7 @@ export function ReceptionDeskPage() {
                           alternatePhone: cleanAltPhone || null,
                           age: parsedAge,
                           gender: regData.gender as any,
-                          photoUrl: (regData as any).photoUrl,
+                          ...((regData as any).photoUrl ? { photoUrl: (regData as any).photoUrl } : {}),
                           address: (regData as any).address
                         });
                         if (editingVisitId && updateVisit) {

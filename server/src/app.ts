@@ -109,6 +109,7 @@ import {
   getStoredFileFromDb,
   backfillLocalUploadsToDb,
   syncLegacyUploadsToPrivateStorage,
+  stripMissingUploadUrlsInPayload,
   isDbFileBackupEnabled
 } from './services/fileStorageService';
 for (const uploadsDir of getCandidateUploadsDirs()) {
@@ -135,6 +136,21 @@ app.use('/uploads', async (req, res, next) => {
 
 // Capture all backend 4xx/5xx failures privately in SystemErrorLog
 app.use(responseErrorCaptureMiddleware);
+
+// Prevent browser GET /uploads/... 404 console spam when legacy upload files are absent on disk
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET' || isDbFileBackupEnabled()) return next();
+  const originalJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    try {
+      stripMissingUploadUrlsInPayload(body);
+    } catch {
+      // Never break JSON serialization
+    }
+    return originalJson(body);
+  }) as any;
+  next();
+});
 
 app.use('/api/auth', authRoutes);
 app.use('/api/patients', patientRoutes);

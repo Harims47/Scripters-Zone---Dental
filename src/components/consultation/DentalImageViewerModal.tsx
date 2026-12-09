@@ -185,14 +185,20 @@ export function DentalImageViewerModal({
               transform: `scale(${scale}) rotate(${rotation}deg)`
             }}
           >
-            <img
-              src={image.imageUrl}
-              alt={image.title || image.fileName}
-              className={`max-w-full max-h-[72vh] object-contain shadow-2xl rounded-sm ${
-                isInverted ? 'filter invert' : ''
-              }`}
-              draggable={false}
-            />
+            {image.imageUrl ? (
+              <img
+                src={image.imageUrl}
+                alt={image.title || image.fileName}
+                className={`max-w-full max-h-[72vh] object-contain shadow-2xl rounded-sm ${
+                  isInverted ? 'filter invert' : ''
+                }`}
+                draggable={false}
+              />
+            ) : (
+              <div className="px-6 py-10 rounded-lg border border-slate-800 bg-slate-900/70 text-slate-400 text-sm text-center">
+                Image file unavailable on server
+              </div>
+            )}
           </div>
 
           {/* Floating Scale Indicator */}
