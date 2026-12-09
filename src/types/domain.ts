@@ -380,6 +380,15 @@ export interface PatientHistoryData {
       completedVisit?: Visit
     }>
   }) | null
+  upcomingAppointments?: Array<{
+    id: string
+    date: string
+    time: string
+    type: string
+    status: string
+    notes?: string | null
+    doctor?: { id: string; name: string; role: string } | null
+  }>
   visits: HistoricalVisit[]
   dentalImages?: DentalImage[]
 }

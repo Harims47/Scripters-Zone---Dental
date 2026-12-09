@@ -93,7 +93,7 @@ export const getPatientTreatmentPlan = async (
             stage: item.totalSittings > 1 ? "Sitting 1" : "Primary Session",
             status: item.status === "Completed" ? "Completed" : "Planned",
             actualDate: item.completedAt || null,
-            plannedDate: item.completedAt || item.createdAt,
+            plannedDate: item.completedAt || null,
             visitId: item.completedVisitId || null,
             clinicalNotes: null,
           },

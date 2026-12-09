@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2 } from 'lucide-react'
+import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2, Eye } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import { Button } from '../components/ui/button'
@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import type { PaginationMeta, PaginatedResponse } from '../types/domain'
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector'
+import { PatientCompleteHistory } from '../components/history/PatientCompleteHistory'
 
 interface AppointmentRow {
   id: string
@@ -200,6 +201,7 @@ export function AppointmentsPage() {
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<AppointmentRow | null>(null)
+  const [historyPatientId, setHistoryPatientId] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)
   const [isCheckingIn, setIsCheckingIn] = useState(false)
@@ -284,25 +286,6 @@ export function AppointmentsPage() {
 
   const columns: ColumnDef<AppointmentRow>[] = [
     {
-      header: "Source",
-      accessorKey: "source",
-      cell: ({ row }) => {
-        const isSitting = row.original.source === 'CLINICAL_SITTING'
-        return (
-          <Badge
-            variant="outline"
-            className={
-              isSitting
-                ? "bg-teal-50 text-teal-700 border-teal-200 font-medium whitespace-nowrap"
-                : "bg-indigo-50 text-indigo-700 border-indigo-200 font-medium whitespace-nowrap"
-            }
-          >
-            {isSitting ? 'Consultation Sitting' : 'Registration / Direct'}
-          </Badge>
-        )
-      }
-    },
-    {
       header: "Patient",
       accessorKey: "patientName",
       cell: ({ row }) => (
@@ -323,6 +306,14 @@ export function AppointmentsPage() {
         const displayTime = (!isSitting && row.original.time && row.original.time.trim() !== '' && row.original.time !== '-')
           ? row.original.time
           : null;
+        if (!cleanDate) {
+          return (
+            <div>
+              <div className="text-slate-400 font-medium">—</div>
+              <div className="text-[11px] text-slate-400">Date not fixed</div>
+            </div>
+          );
+        }
         return (
           <div>
             <div className="text-slate-900 font-medium">{cleanDate}</div>
@@ -334,7 +325,7 @@ export function AppointmentsPage() {
       }
     },
     {
-      header: "Doctor / Provider",
+      header: "Doctor",
       accessorKey: "doctorId",
       cell: ({ row }) => {
         const doc = (staff || []).find((d: any) => d.id === row.original.doctorId);
@@ -370,6 +361,31 @@ export function AppointmentsPage() {
         }
         return getAppointmentStatusBadge(row.original.status as AppointmentStatus)
       }
+    },
+    {
+      id: "actions",
+      header: () => <div className="text-right">Actions</div>,
+      cell: ({ row }) => (
+        <div className="flex items-center justify-end gap-1.5">
+          {row.original.patientId ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8 rounded-lg text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setHistoryPatientId(row.original.patientId);
+              }}
+              title="View Complete Patient History & Treatment Progress"
+              aria-label="View patient history"
+            >
+              <Eye className="w-4 h-4" />
+            </Button>
+          ) : (
+            <span className="text-slate-300 text-xs">—</span>
+          )}
+        </div>
+      )
     }
   ]
 
@@ -824,6 +840,18 @@ export function AppointmentsPage() {
             <Button variant="outline" onClick={() => setCancelModalOpen(false)} disabled={isCancelling}>Back</Button>
             <Button variant="destructive" onClick={handleDelete} loading={isCancelling} loadingText="Cancelling...">Cancel Appointment</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Complete Patient History Preview Dialog */}
+      <Dialog open={!!historyPatientId} onOpenChange={(open) => !open && setHistoryPatientId(null)}>
+        <DialogContent className="sm:max-w-5xl w-[95vw] h-[90vh] max-h-[90vh] p-0 flex flex-col overflow-hidden bg-slate-50 border-slate-200">
+          {historyPatientId && (
+            <PatientCompleteHistory
+              patientId={historyPatientId}
+              onClose={() => setHistoryPatientId(null)}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>

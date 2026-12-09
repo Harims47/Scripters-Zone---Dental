@@ -5,6 +5,7 @@ import { getToothInfo, parseTeeth, formatTeethLabel } from '../../lib/toothMetad
 import { getPaymentStatusBadgeClass } from '../../lib/paymentStatus'
 import { DentalImageViewerModal } from '../consultation/DentalImageViewerModal'
 import { PatientAvatar } from '../patients/PatientPhotoModal'
+import { TreatmentProgressSchedule } from './TreatmentProgressSchedule'
 import { 
   Calendar, 
   Clock, 
@@ -216,6 +217,8 @@ export function PatientCompleteHistory({
 
   const { patient, visits } = data
   const isExisting = patient.status === 'Active' && visits.length > 1
+  const planItems = data.treatmentPlan?.items || []
+  const upcomingAppointments = data.upcomingAppointments || []
 
   return (
     <div className="flex flex-col h-full bg-slate-50 overflow-y-auto">
@@ -299,6 +302,12 @@ export function PatientCompleteHistory({
       </div>
 
       <div className="p-4 sm:p-6 space-y-6 max-w-5xl mx-auto w-full">
+
+        {/* TREATMENT PROGRESS & UPCOMING SCHEDULE OVERVIEW */}
+        <TreatmentProgressSchedule
+          planItems={planItems}
+          upcomingAppointments={upcomingAppointments}
+        />
 
         {/* VISIT-BY-VISIT CHRONOLOGICAL CLINICAL ACCORDION */}
         <div className="space-y-4">
@@ -745,7 +754,9 @@ export function PatientCompleteHistory({
                                                   {s.doctor?.name && <span className="text-slate-500 font-normal">Dr. {s.doctor.name}</span>}
                                                   {s.fee ? <span className="text-emerald-700 font-bold">₹{s.fee}</span> : null}
                                                 </div>
-                                                {s.stage && <p className="font-medium text-slate-800">Stage: {s.stage}</p>}
+                                                {s.stage && s.stage.trim().toLowerCase() !== `sitting ${s.sittingNumber}` && s.stage.trim().toLowerCase() !== 'primary session' && (
+                                                  <p className="font-medium text-slate-800">Stage: {s.stage}</p>
+                                                )}
                                                 {s.workPerformed && <p className="text-slate-600">Work Performed: {s.workPerformed}</p>}
                                                 {s.materialsUsed && <p className="text-slate-500 text-[11px]">Materials: {s.materialsUsed}</p>}
                                                 {s.followUpInstructions && (

@@ -18,6 +18,8 @@ export interface UnifiedAppointmentItem {
   type: string;
   procedureName: string;
   sittingInfo: string | null;
+  sittingNumber?: number;
+  totalSittings?: number;
   status: string;
   notes: string;
   photoUrl?: string | null;
@@ -227,13 +229,19 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     const docObj = resolvedDocId ? staffMap.get(resolvedDocId) : null;
     const doctorName = docObj?.name || s.doctor?.name || (resolvedDocId ? 'Assigned Doctor' : 'Unassigned Doctor');
 
-    const dateObj = s.plannedDate || s.nextSittingDate || s.actualDate || s.createdAt;
-    const dateStr = dateObj ? new Date(dateObj).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+    const dateObj = s.plannedDate || s.nextSittingDate || s.actualDate || null;
+    const dateStr = dateObj ? new Date(dateObj).toISOString().split('T')[0] : '';
     
     // Consultation sittings do not record an appointment time slot - set empty to avoid random/synthetic times
     const timeStr = '';
 
-    const sittingLabel = `Sitting ${s.sittingNumber}${s.stage ? ` • ${s.stage}` : ''}`;
+    const totalSittings = Math.max(s.treatmentPlanItem?.totalSittings || 1, s.sittingNumber || 1);
+    const rawStage = (s.stage || '').trim();
+    const isRedundantStage =
+      !rawStage ||
+      rawStage.toLowerCase() === `sitting ${s.sittingNumber}` ||
+      rawStage.toLowerCase() === 'primary session';
+    const sittingLabel = `Sitting ${s.sittingNumber} of ${totalSittings}${!isRedundantStage ? ` • ${rawStage}` : ''}`;
 
     let apptStatus = 'Scheduled';
     if (s.status === 'Completed' || (s.visit && s.visit.status === 'COMPLETED')) {
@@ -260,6 +268,8 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       type: procName,
       procedureName: `${procName}${teethTag}`,
       sittingInfo: sittingLabel,
+      sittingNumber: s.sittingNumber,
+      totalSittings,
       status: apptStatus,
       notes: s.clinicalNotes || s.workPerformed || s.followUpInstructions || '',
       photoUrl: null,
@@ -311,11 +321,11 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   // Date filter
   if (date === 'custom' || startDate || endDate) {
     if (startDate && endDate) {
-      filtered = filtered.filter(u => u.date >= startDate && u.date <= endDate);
+      filtered = filtered.filter(u => Boolean(u.date) && u.date >= startDate && u.date <= endDate);
     } else if (startDate) {
-      filtered = filtered.filter(u => u.date >= startDate);
+      filtered = filtered.filter(u => Boolean(u.date) && u.date >= startDate);
     } else if (endDate) {
-      filtered = filtered.filter(u => u.date <= endDate);
+      filtered = filtered.filter(u => Boolean(u.date) && u.date <= endDate);
     }
   } else if (date && date !== 'all-dates') {
     const today = new Date();
@@ -323,19 +333,19 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     const todayStr = formatStr(today);
 
     if (date === 'today') {
-      filtered = filtered.filter(u => u.date === todayStr);
+      filtered = filtered.filter(u => Boolean(u.date) && u.date === todayStr);
     } else if (date === 'tomorrow') {
       const tomorrow = new Date(today);
       tomorrow.setDate(tomorrow.getDate() + 1);
       const tomorrowStr = formatStr(tomorrow);
-      filtered = filtered.filter(u => u.date === tomorrowStr);
+      filtered = filtered.filter(u => Boolean(u.date) && u.date === tomorrowStr);
     } else if (date === 'next-7-days') {
       const nextWeek = new Date(today);
       nextWeek.setDate(nextWeek.getDate() + 7);
       const nextWeekStr = formatStr(nextWeek);
-      filtered = filtered.filter(u => u.date >= todayStr && u.date <= nextWeekStr);
+      filtered = filtered.filter(u => Boolean(u.date) && u.date >= todayStr && u.date <= nextWeekStr);
     } else {
-      filtered = filtered.filter(u => u.date === date);
+      filtered = filtered.filter(u => Boolean(u.date) && u.date === date);
     }
   }
 
@@ -352,10 +362,13 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     );
   }
 
-  // Sort chronologically by date and time
+  // Sort chronologically by date and time (fixed dates first, unfixed dates after)
   filtered.sort((a, b) => {
+    if (a.date && !b.date) return -1;
+    if (!a.date && b.date) return 1;
     if (a.date !== b.date) return a.date.localeCompare(b.date);
-    return a.time.localeCompare(b.time);
+    if (a.time !== b.time) return a.time.localeCompare(b.time);
+    return (a.sittingNumber || 0) - (b.sittingNumber || 0);
   });
 
   return filtered;
@@ -508,8 +521,8 @@ export const exportAppointments = async (req: Request, res: Response, next: Next
       patientName: a.patientName,
       patientPhone: a.patientPhone,
       doctorName: a.doctorName,
-      date: a.date,
-      time: a.time,
+      date: a.date || 'Date not fixed',
+      time: a.time || '-',
       procedure: a.procedureName,
       sittingInfo: a.sittingInfo || '-',
       status: a.status,

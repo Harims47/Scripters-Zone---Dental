@@ -556,6 +556,32 @@ export function syncDatabaseSchema(): Promise<void> {
     } catch (err: any) {
       console.warn('[Database Schema Sync] Treatment catalog ensure notice:', err.message);
     }
+
+    // 9. Reconcile any zero-balance visits left in READY_FOR_RECEPTION when nothing remains to dispense
+    await safeExecute(
+      `UPDATE \`Visit\` v
+       LEFT JOIN \`Prescription\` p ON p.\`visitId\` = v.\`id\`
+       LEFT JOIN \`Dispensing\` d ON d.\`visitId\` = v.\`id\`
+       SET v.\`status\` = 'COMPLETED'
+       WHERE v.\`status\` = 'READY_FOR_RECEPTION'
+         AND COALESCE(v.\`amountDue\`, 0) <= 0
+         AND (
+           d.\`id\` IS NOT NULL
+           OR p.\`id\` IS NULL
+           OR NOT EXISTS (
+             SELECT 1 FROM \`PrescriptionItem\` pi WHERE pi.\`prescriptionId\` = p.\`id\`
+           )
+         )`,
+      'Reconcile zero-due READY_FOR_RECEPTION visits'
+    );
+    await safeExecute(
+      `UPDATE \`QueueEntry\` q
+       INNER JOIN \`Visit\` v ON q.\`visitId\` = v.\`id\`
+       SET q.\`status\` = 'Completed'
+       WHERE v.\`status\` = 'COMPLETED'
+         AND q.\`status\` = 'Ready at Reception'`,
+      'Sync QueueEntry Completed for zero-due visits'
+    );
   })();
 
   return schemaSyncPromise;

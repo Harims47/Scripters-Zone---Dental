@@ -178,7 +178,7 @@ export const completeConsultation = async (req: Request, res: Response, next: Ne
 
     const visit = await prisma.visit.findUnique({
       where: { id: visitId },
-      include: { consultation: true, prescription: { include: { items: true } }, queueEntry: true }
+      include: { consultation: true, prescription: { include: { items: true } }, dispensing: true, payments: true, queueEntry: true }
     });
 
     if (!visit) return res.status(404).json({ error: 'Visit not found' });
@@ -239,13 +239,19 @@ export const completeConsultation = async (req: Request, res: Response, next: Ne
           return sum + (item.quantity * (m?.unitPrice || 0));
         }, 0);
       }
-      const finalAmountDue = (visit.consultationFee || 0) + (visit.treatmentFee || 0) + medCost;
+      const discount = visit.discount || 0;
+      const finalAmountDue = Math.max(0, Math.round((visit.consultationFee || 0) + (visit.treatmentFee || 0) + medCost - discount));
+      const hasPendingPrescription = (visit.prescription?.items?.length ?? 0) > 0 && !visit.dispensing;
+      const totalPaid = (visit.payments || []).reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
+      const isAutoCompleted = !hasPendingPrescription && (totalPaid >= finalAmountDue || paymentOwner === 'DOCTOR');
+      const nextVisitStatus = isAutoCompleted ? 'COMPLETED' : 'READY_FOR_RECEPTION';
+      const nextQueueStatus = isAutoCompleted ? 'Completed' : 'Ready at Reception';
 
       // 4. Transition Visit atomically with paymentOwner, medicineCost, and amountDue
       const updatedVisit = await tx.visit.update({
         where: { id: visitId },
         data: { 
-          status: 'READY_FOR_RECEPTION',
+          status: nextVisitStatus,
           paymentOwner,
           medicineCost: medCost,
           amountDue: finalAmountDue,
@@ -257,7 +263,7 @@ export const completeConsultation = async (req: Request, res: Response, next: Ne
       if (visit.queueEntry) {
         await tx.queueEntry.update({
           where: { id: visit.queueEntry.id },
-          data: { status: 'Ready at Reception' }
+          data: { status: nextQueueStatus }
         });
       }
 

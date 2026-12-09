@@ -6,30 +6,35 @@ export const getPatientHistory = async (req: Request, res: Response, next: NextF
   try {
     const patientId = req.params.patientId as string;
 
-    // Verify patient exists
-    const patient = await prisma.patient.findUnique({
-      where: { id: patientId },
-      include: {
-        dentalImages: {
-          orderBy: { createdAt: 'desc' }
-        },
-        treatmentPlan: {
-          include: {
-            items: {
-              include: {
-                catalogItem: true,
-                completedVisit: true,
-                sessions: {
-                  include: { doctor: { select: { id: true, name: true, role: true } } },
-                  orderBy: { sittingNumber: 'asc' }
-                }
-              },
-              orderBy: { createdAt: 'desc' }
+    const [patient, appointmentList] = await Promise.all([
+      prisma.patient.findUnique({
+        where: { id: patientId },
+        include: {
+          dentalImages: {
+            orderBy: { createdAt: 'desc' }
+          },
+          treatmentPlan: {
+            include: {
+              items: {
+                include: {
+                  catalogItem: true,
+                  completedVisit: true,
+                  sessions: {
+                    include: { doctor: { select: { id: true, name: true, role: true } } },
+                    orderBy: { sittingNumber: 'asc' }
+                  }
+                },
+                orderBy: { createdAt: 'desc' }
+              }
             }
           }
         }
-      }
-    });
+      }),
+      prisma.appointment.findMany({
+        where: { patientId, status: { in: ['Scheduled', 'Checked In'] } },
+        orderBy: [{ date: 'asc' }, { time: 'asc' }]
+      })
+    ]);
 
     if (!patient) {
       return res.status(404).json({ error: 'Patient not found' });
@@ -81,8 +86,11 @@ export const getPatientHistory = async (req: Request, res: Response, next: NextF
       return dateB - dateA;
     });
 
-    // Lookup staff/doctor details for visits where doctorId is present
-    const doctorIds = Array.from(new Set(visits.map(v => v.doctorId).filter(Boolean))) as string[];
+    // Lookup staff/doctor details for visits and upcoming appointments where doctorId/providerId is present
+    const doctorIds = Array.from(new Set([
+      ...visits.map(v => v.doctorId),
+      ...appointmentList.map(a => a.providerId),
+    ].filter(Boolean))) as string[];
     const doctors = await prisma.staff.findMany({
       where: { id: { in: doctorIds } },
       select: { id: true, name: true, role: true }
@@ -138,6 +146,15 @@ export const getPatientHistory = async (req: Request, res: Response, next: NextF
       },
       dentalImages: (patient as any).dentalImages || [],
       treatmentPlan: patient.treatmentPlan || null,
+      upcomingAppointments: appointmentList.map(a => ({
+        id: a.id,
+        date: a.date,
+        time: a.time,
+        type: a.type,
+        status: a.status,
+        notes: a.notes || null,
+        doctor: a.providerId ? doctorMap.get(a.providerId) || null : null,
+      })),
       visits: formattedVisits
     });
   } catch (error) {

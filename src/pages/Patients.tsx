@@ -21,9 +21,10 @@ import { PatientVisitHistory } from '../components/consultation/consultation-com
 import { CameraCapture } from '../components/ui/camera-capture';
 import { HistoricalVisitDetails } from '../components/history/HistoricalVisitDetails';
 import { PatientCompleteHistory } from '../components/history/PatientCompleteHistory';
+import { TreatmentProgressSchedule } from '../components/history/TreatmentProgressSchedule';
 import { TreatmentPlanUI } from '../components/consultation/TreatmentPlanUI';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
-import type { Patient, PaginationMeta, PaginatedResponse } from '../types/domain';
+import type { Patient, PaginationMeta, PaginatedResponse, PatientHistoryData } from '../types/domain';
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector';
 import { useClinicContext } from '../context/ClinicContext';
 import { useAuth } from '../context/AuthContext';
@@ -80,6 +81,7 @@ export function PatientsPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState<'view' | 'edit' | 'create' | 'startVisit'>('view');
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
+  const [drawerHistory, setDrawerHistory] = useState<PatientHistoryData | null>(null);
   const [historicalVisitId, setHistoricalVisitId] = useState<string | null>(null);
   const [historyModalPatient, setHistoryModalPatient] = useState<Patient | null>(null);
 
@@ -107,6 +109,24 @@ export function PatientsPage() {
     name: string;
     phone: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!drawerOpen || drawerMode !== 'view' || !selectedPatient?.id) {
+      setDrawerHistory(null);
+      return;
+    }
+    let cancelled = false;
+    api.get<PatientHistoryData>(`/api/patients/${selectedPatient.id}/history`)
+      .then((res) => {
+        if (!cancelled) setDrawerHistory(res);
+      })
+      .catch(() => {
+        if (!cancelled) setDrawerHistory(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawerOpen, drawerMode, selectedPatient?.id]);
 
   const handleDismissDuplicatePhoneWarning = () => {
     setDuplicatePhoneWarning(null);
@@ -564,6 +584,11 @@ export function PatientsPage() {
 
                   {drawerMode === 'view' && selectedPatient && (
                     <div className="mt-8 space-y-8">
+                      <TreatmentProgressSchedule
+                        planItems={drawerHistory?.treatmentPlan?.items || []}
+                        upcomingAppointments={drawerHistory?.upcomingAppointments || []}
+                        compact
+                      />
                       <TreatmentPlanUI patientId={selectedPatient.id} />
                       <PatientVisitHistory 
                         visits={visits
