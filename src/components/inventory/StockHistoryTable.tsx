@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../lib/api';
+import { formatDateTimeDMY } from '../../lib/dateFormat';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { ArrowUpRight, ArrowDownLeft, SlidersHorizontal, RefreshCw } from 'lucide-react';
@@ -109,12 +110,7 @@ export function StockHistoryTable({ medicineId }: StockHistoryTableProps) {
             <tbody className="divide-y divide-slate-100">
               {movements.map((m) => {
                 const isPositive = m.quantity > 0;
-                const formattedDate = new Date(m.createdAt).toLocaleString([], {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit'
-                });
+                const formattedDate = formatDateTimeDMY(m.createdAt);
 
                 return (
                   <tr key={m.id} className="hover:bg-slate-50/50 transition-colors">

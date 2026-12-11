@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { Users, CheckCircle, Clock, IndianRupee, AlertCircle, Calendar } from 'lucide-react'
 import { api } from '../../lib/api'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDailyBarChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -68,7 +69,7 @@ export function OverviewReport({ dateRange }: OverviewReportProps) {
       accessorKey: 'date',
       cell: ({ row }) => (
         <span className="font-mono text-xs font-semibold text-slate-900">
-          {row.original.date}
+          {formatDateDMY(row.original.date)}
         </span>
       )
     },

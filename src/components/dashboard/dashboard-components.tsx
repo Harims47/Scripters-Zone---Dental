@@ -1,6 +1,7 @@
 import * as React from "react"
 import { useState, useEffect } from "react"
 import { cn } from "../../lib/utils"
+import { formatDateDMY } from "../../lib/dateFormat"
 import { Button } from "../ui/button"
 import { Badge } from "../ui/badge"
 import { 
@@ -27,7 +28,7 @@ export function DashboardHeader({
 
   useEffect(() => {
     const d = new Date()
-    setCurrentDate(d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))
+    setCurrentDate(d.toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }))
   }, [])
 
   return (
@@ -191,7 +192,7 @@ function DashboardQueuePatientCell({
           {pending.map((pt: any, pIdx: number) => {
             const nextNum = pt.nextSession?.sittingNumber || (pt.completedCount + 1);
             const schedDate = pt.nextSession?.plannedDate
-              ? new Date(pt.nextSession.plannedDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+              ? formatDateDMY(pt.nextSession.plannedDate)
               : null;
             const teeth = parseTeeth(pt);
             const teethTag = teeth.length > 0 ? (teeth.length === 1 ? ` #${teeth[0]}` : ` #${teeth.join(', ')}`) : '';

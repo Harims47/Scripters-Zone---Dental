@@ -6,6 +6,7 @@ import { getPaymentStatusBadgeClass } from '../../lib/paymentStatus'
 import { DentalImageViewerModal } from '../consultation/DentalImageViewerModal'
 import { PatientAvatar } from '../patients/PatientPhotoModal'
 import { TreatmentProgressSchedule } from './TreatmentProgressSchedule'
+import { formatDateDMY, formatDateTimeDMY } from '../../lib/dateFormat'
 import { 
   Calendar, 
   Clock, 
@@ -327,12 +328,7 @@ export function PatientCompleteHistory({
             visits.map((visit, vIdx) => {
               const isExpanded = !!expandedVisits[visit.id]
               const visitDate = (visit as any).visitDate ? new Date((visit as any).visitDate) : new Date(visit.createdAt)
-              const formattedDate = visitDate.toLocaleDateString(undefined, { 
-                weekday: 'short',
-                year: 'numeric', 
-                month: 'short', 
-                day: 'numeric' 
-              })
+              const formattedDate = formatDateDMY(visitDate)
               const formattedTime = visitDate.toLocaleTimeString([], { 
                 hour: '2-digit', 
                 minute: '2-digit' 
@@ -659,7 +655,7 @@ export function PatientCompleteHistory({
                                           </p>
                                         )}
                                         <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1">
-                                          <span>{img.createdAt ? new Date(img.createdAt).toLocaleDateString() : 'N/A'}</span>
+                                          <span>{img.createdAt ? formatDateDMY(img.createdAt) : 'N/A'}</span>
                                           <span className="font-mono">{formatFileSize(img.fileSize)}</span>
                                         </div>
                                         {img.notes && (
@@ -1011,7 +1007,7 @@ export function PatientCompleteHistory({
                                     return (
                                       <tr key={p.id || idx} className="hover:bg-slate-50/50">
                                         <td className="px-3 py-2 text-slate-700">
-                                          {pDate ? `${pDate.toLocaleDateString()} ${pDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'N/A'}
+                                          {pDate ? formatDateTimeDMY(pDate) : 'N/A'}
                                         </td>
                                         <td className="px-3 py-2">
                                           <Badge variant="secondary" className="font-semibold text-[10px]">

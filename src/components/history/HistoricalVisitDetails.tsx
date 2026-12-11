@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { formatDateDMY, formatDateTimeDMY } from '../../lib/dateFormat'
 import { useClinicContext } from '../../context/ClinicContext'
 import { useAuth } from '../../context/AuthContext'
 import { Button } from '../ui/button'
@@ -173,12 +174,7 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
             {visit.createdAt && (
               <span className="flex items-center gap-1 font-medium text-slate-600">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                {new Date(visit.createdAt).toLocaleDateString(undefined, {
-                  weekday: 'short',
-                  year: 'numeric',
-                  month: 'short',
-                  day: 'numeric'
-                })}
+                {formatDateDMY(visit.createdAt)}
               </span>
             )}
             {visit.createdAt && (
@@ -475,7 +471,7 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                           <div className="text-[10px] text-slate-400 flex items-center gap-2 pt-0.5">
                             <span className="flex items-center gap-1">
                               <Calendar className="w-3 h-3 text-slate-400" />
-                              {img.createdAt ? new Date(img.createdAt).toLocaleDateString() : 'N/A'}
+                              {img.createdAt ? formatDateDMY(img.createdAt) : 'N/A'}
                             </span>
                             {img.createdAt && (
                               <span className="flex items-center gap-1">
@@ -821,7 +817,7 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">Recorded At</label>
                       <span className="text-slate-600">
-                        {p.createdAt ? `${new Date(p.createdAt).toLocaleDateString()} ${new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'N/A'}
+                        {p.createdAt ? formatDateTimeDMY(p.createdAt) : 'N/A'}
                       </span>
                     </div>
                   </div>

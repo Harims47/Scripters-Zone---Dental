@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { formatDateDMY } from '../../lib/dateFormat';
 import {
   Calendar,
   CheckCircle2,
@@ -391,7 +392,7 @@ export function TreatmentSessionsSection({
                           <div className="flex items-center gap-1 text-slate-600 shrink-0 min-w-[95px]">
                             <Calendar className="w-3 h-3 text-slate-400" />
                             <span>
-                              {displayDate ? new Date(displayDate).toLocaleDateString() : 'No date set'}
+                              {displayDate ? formatDateDMY(displayDate) : 'No date set'}
                             </span>
                           </div>
 

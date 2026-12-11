@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { prisma } from "../db";
 import { getEffectiveVisitTimestamp } from "../utils/visitDateHelper";
+import { formatDateDMY } from "../services/pdf/clinicBranding";
 
 // Valid FDI adult/permanent (11-48) and primary/pediatric (51-85) teeth in ISO 3950 notation
 export const VALID_FDI_NUMBERS = new Set([
@@ -1018,8 +1019,8 @@ export const rescheduleTreatmentSitting = async (
 
     const updatedNotes = notes
       ? session.clinicalNotes
-        ? `${session.clinicalNotes}\n[Rescheduled to ${new Date(plannedDate).toLocaleDateString()}: ${notes}]`
-        : `[Rescheduled to ${new Date(plannedDate).toLocaleDateString()}: ${notes}]`
+        ? `${session.clinicalNotes}\n[Rescheduled to ${formatDateDMY(plannedDate)}: ${notes}]`
+        : `[Rescheduled to ${formatDateDMY(plannedDate)}: ${notes}]`
       : session.clinicalNotes;
 
     const updatedSession = await prisma.treatmentSession.update({

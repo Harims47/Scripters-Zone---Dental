@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { toast } from 'react-hot-toast';
 import { api } from '../../lib/api';
+import { formatDateDMY } from '../../lib/dateFormat';
 
 interface BatchUploadModalProps {
   isOpen: boolean;
@@ -102,7 +103,7 @@ export const BatchUploadModal: React.FC<BatchUploadModalProps> = ({ isOpen, onCl
     setIsUploading(true);
     try {
       const payload = {
-        name: batchName.trim() || `Legacy Archive Box ${new Date().toLocaleDateString()}`,
+        name: batchName.trim() || `Legacy Archive Box ${formatDateDMY(new Date())}`,
         files: files.map(f => ({
           name: f.name,
           mimeType: f.type,

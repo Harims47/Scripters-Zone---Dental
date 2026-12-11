@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { api } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -382,17 +383,7 @@ export function LabPage() {
 
   // Format date helper
   const formatDate = (dateStr?: string | null) => {
-    if (!dateStr) return '-';
-    try {
-      const d = new Date(dateStr);
-      return d.toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric'
-      });
-    } catch {
-      return dateStr;
-    }
+    return formatDateDMY(dateStr, '-');
   };
 
   // Check if expected delivery is overdue

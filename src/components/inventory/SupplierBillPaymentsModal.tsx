@@ -1,4 +1,5 @@
 import { Button } from '../ui/button';
+import { formatDateDMY } from '../../lib/dateFormat';
 import { Badge } from '../ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '../ui/dialog';
 import { Receipt } from 'lucide-react';
@@ -74,7 +75,7 @@ export function SupplierBillPaymentsModal({
                 {payments.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/50">
                     <td className="py-2.5 px-3 font-medium text-slate-700">
-                      {new Date(p.date).toLocaleDateString()}
+                      {formatDateDMY(p.date)}
                     </td>
                     <td className="py-2.5 px-3">
                       <Badge variant="outline" className="text-[10px] font-semibold bg-slate-50">

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { formatDateTimeDMY } from '../../lib/dateFormat';
 import {
   Database,
   Play,
@@ -665,7 +666,7 @@ export function DatabaseExplorerPanel() {
                   <h3 className="text-base font-bold text-slate-900">1-Click Clinic Data Integrity Checks</h3>
                   <p className="text-xs text-slate-500">
                     {diagCheckedAt
-                      ? `Last checked: ${new Date(diagCheckedAt).toLocaleString('en-IN')}`
+                      ? `Last checked: ${formatDateTimeDMY(diagCheckedAt)}`
                       : 'Running checks across appointments, visits, stock ledger, labs, and notifications.'}
                   </p>
                 </div>

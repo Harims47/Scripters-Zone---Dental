@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { IndianRupee, Banknote, Clock, CheckCircle2, AlertCircle } from 'lucide-react'
 import { api } from '../../lib/api'
+import { formatDateTimeDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDailyBarChart, SvgDonutChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -94,7 +95,7 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
       accessorKey: 'paymentDate',
       cell: ({ row }) => (
         <div className="text-slate-600 text-xs font-mono">
-          {new Date(row.original.paymentDate).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+          {formatDateTimeDMY(row.original.paymentDate)}
         </div>
       )
     },

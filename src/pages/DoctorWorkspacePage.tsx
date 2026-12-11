@@ -5,6 +5,7 @@ import { DndContext, MouseSensor, TouchSensor, KeyboardSensor, useSensor, useSen
 import type { DragEndEvent } from '@dnd-kit/core'
 import { ExternalDoctorAdviceModal } from '../components/consultation/ExternalDoctorAdviceModal'
 import type { ExternalDoctorAdvice } from '../types/domain'
+import { formatDateDMY } from '../lib/dateFormat'
 
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -1203,7 +1204,7 @@ export function DoctorWorkspacePage() {
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-slate-900 whitespace-nowrap">Date:</span>
-                <span className="whitespace-nowrap text-slate-700">{new Date(visit.createdAt || Date.now()).toLocaleDateString()}</span>
+                <span className="whitespace-nowrap text-slate-700">{formatDateDMY(visit.createdAt || Date.now())}</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-slate-900 whitespace-nowrap">Time:</span>
@@ -1310,7 +1311,7 @@ export function DoctorWorkspacePage() {
               {pendingTreatments.map((pt) => {
                 const nextSittingNum = pt.nextSession?.sittingNumber || (pt.completedCount + 1);
                 const scheduledDate = pt.nextSession?.plannedDate
-                  ? new Date(pt.nextSession.plannedDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+                  ? formatDateDMY(pt.nextSession.plannedDate)
                   : null;
 
                 return (
@@ -3093,11 +3094,7 @@ export function DoctorWorkspacePage() {
                             <div className="space-y-1.5 flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="font-semibold text-slate-900 text-sm">
-                                  {new Date(prevVisit.createdAt || Date.now()).toLocaleDateString(undefined, {
-                                    day: 'numeric',
-                                    month: 'short',
-                                    year: 'numeric'
-                                  })}
+                                  {formatDateDMY(prevVisit.createdAt || Date.now())}
                                 </span>
                                 <span className="text-xs text-slate-400">
                                   {new Date(prevVisit.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

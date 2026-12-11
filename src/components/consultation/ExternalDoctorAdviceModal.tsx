@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { formatDateDMY } from '../../lib/dateFormat'
 import {
   Dialog,
   DialogContent,
@@ -390,7 +391,7 @@ export const ExternalDoctorAdviceModal: React.FC<ExternalDoctorAdviceModalProps>
                             <Building className="w-3 h-3 text-slate-400" /> {adv.hospitalClinic}
                           </span>
                         )}
-                        <span>• Sent: {new Date(adv.createdAt).toLocaleDateString()}</span>
+                        <span>• Sent: {formatDateDMY(adv.createdAt)}</span>
                       </div>
                     </div>
                     <div>{getStatusBadge(adv.status)}</div>

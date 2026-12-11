@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { formatDateDMY, formatDateTimeDMY } from '../lib/dateFormat';
 import { useClinicContext } from '../context/ClinicContext';
 import { useAuth } from '../context/AuthContext';
 import { DataTable } from '../components/data-table/data-table';
@@ -94,7 +95,7 @@ export function PartialPaymentAlertsPage() {
             totalAmount: amountDue,
             paidAmount: Math.round(totalPaid * 100) / 100,
             balance: balance,
-            partialPaymentDate: earliestDate.toLocaleDateString(),
+            partialPaymentDate: formatDateDMY(earliestDate),
             daysOutstanding: daysOutstanding,
             partialReason,
             altPhone,
@@ -536,7 +537,7 @@ export function PartialPaymentAlertsPage() {
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-slate-800">{p.method}</span>
                           <span className="text-[10px] text-slate-400">
-                            {new Date(p.createdAt || p.date).toLocaleDateString()} {new Date(p.createdAt || p.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatDateTimeDMY(p.createdAt || p.date)}
                           </span>
                         </div>
                         {p.notes && (

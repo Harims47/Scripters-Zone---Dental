@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Calendar, Layers } from 'lucide-react'
 import type { PatientHistoryData, TreatmentPlanItem } from '../../types/domain'
 import { parseTeeth, formatTeethLabel } from '../../lib/toothMetadata'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 
@@ -12,10 +13,8 @@ interface TreatmentProgressScheduleProps {
 }
 
 function formatShortDate(raw?: string | null) {
-  if (!raw) return null
-  const d = new Date(raw)
-  if (isNaN(d.getTime())) return null
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
+  const formatted = formatDateDMY(raw, '')
+  return formatted || null
 }
 
 export function TreatmentProgressSchedule({

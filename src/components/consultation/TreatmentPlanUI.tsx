@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { formatDateDMY } from '../../lib/dateFormat';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
@@ -66,7 +67,7 @@ function getSessionDueInfo(rawDate?: string | null): {
     };
   }
 
-  const dateStr = d.toLocaleDateString();
+  const dateStr = formatDateDMY(d);
 
   // Compare using local year, month, and day
   const sessionMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -773,9 +774,9 @@ export function TreatmentPlanUI({
                 </div>
                 <span className="text-[10px] text-slate-500 font-medium">
                   {isReceived && lr.receivedDate
-                    ? `Rec'd: ${new Date(lr.receivedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
+                    ? `Rec'd: ${formatDateDMY(lr.receivedDate)}`
                     : lr.expectedDeliveryDate
-                      ? `Due: ${new Date(lr.expectedDeliveryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
+                      ? `Due: ${formatDateDMY(lr.expectedDeliveryDate)}`
                       : ''}
                 </span>
               </div>

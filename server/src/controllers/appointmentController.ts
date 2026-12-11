@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { generateCSV, generateXLSX, generatePDF, ExportColumn } from '../services/exportService';
+import { formatDateDMY } from '../services/pdf/clinicBranding';
 
 export interface UnifiedAppointmentItem {
   id: string;
@@ -521,7 +522,7 @@ export const exportAppointments = async (req: Request, res: Response, next: Next
       patientName: a.patientName,
       patientPhone: a.patientPhone,
       doctorName: a.doctorName,
-      date: a.date || 'Date not fixed',
+      date: a.date ? formatDateDMY(a.date) : 'Date not fixed',
       time: a.time || '-',
       procedure: a.procedureName,
       sittingInfo: a.sittingInfo || '-',

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { FlaskConical, Clock, CheckCircle2, IndianRupee, AlertCircle, Building2 } from 'lucide-react'
 import { api } from '../../lib/api'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -94,7 +95,7 @@ export function LabReport({ dateRange }: LabReportProps) {
       accessorKey: 'orderDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-600">
-          {new Date(row.original.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+          {formatDateDMY(row.original.orderDate)}
         </span>
       )
     },
@@ -175,7 +176,7 @@ export function LabReport({ dateRange }: LabReportProps) {
       accessorKey: 'sentDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-500">
-          {row.original.sentDate ? new Date(row.original.sentDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+          {row.original.sentDate ? formatDateDMY(row.original.sentDate) : '—'}
         </span>
       )
     },
@@ -184,7 +185,7 @@ export function LabReport({ dateRange }: LabReportProps) {
       accessorKey: 'receivedDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-500">
-          {row.original.receivedDate ? new Date(row.original.receivedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+          {row.original.receivedDate ? formatDateDMY(row.original.receivedDate) : '—'}
         </span>
       )
     }

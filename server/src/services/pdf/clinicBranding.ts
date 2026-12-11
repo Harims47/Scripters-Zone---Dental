@@ -138,6 +138,25 @@ export const formatHumanDate = (date: string | Date | null | undefined): string 
 };
 
 /**
+ * Formats a date uniformly as DD-MM-YYYY (date-month-year wise).
+ */
+export const formatDateDMY = (date: string | Date | null | undefined, fallback = '—'): string => {
+  if (date === null || date === undefined || date === '') return fallback;
+  if (typeof date === 'string') {
+    const trimmed = date.trim();
+    if (!trimmed || trimmed === '—' || trimmed === '-') return fallback;
+    const ymd = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymd) return `${ymd[3]}-${ymd[2]}-${ymd[1]}`;
+  }
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d.getTime())) return typeof date === 'string' ? date : fallback;
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+};
+
+/**
  * Splits an address string into clean, readable multi-line chunks for PDF headers without awkward word wraps.
  */
 export const formatAddressLines = (address?: string): string[] => {

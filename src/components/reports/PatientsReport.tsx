@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { Users, UserPlus, UserCheck, AlertCircle } from 'lucide-react'
 import { api } from '../../lib/api'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDonutChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -132,7 +133,7 @@ export function PatientsReport({ dateRange }: PatientsReportProps) {
       accessorKey: 'lastVisitDate',
       cell: ({ row }) => (
         <div className="text-center text-xs text-slate-500 font-mono">
-          {row.original.lastVisitDate !== '—' ? new Date(row.original.lastVisitDate).toLocaleDateString() : '—'}
+          {row.original.lastVisitDate !== '—' ? formatDateDMY(row.original.lastVisitDate) : '—'}
         </div>
       )
     },
@@ -141,7 +142,7 @@ export function PatientsReport({ dateRange }: PatientsReportProps) {
       accessorKey: 'registeredDate',
       cell: ({ row }) => (
         <div className="text-center text-xs text-slate-500 font-mono">
-          {new Date(row.original.registeredDate).toLocaleDateString()}
+          {formatDateDMY(row.original.registeredDate)}
         </div>
       )
     }

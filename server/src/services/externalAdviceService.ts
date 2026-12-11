@@ -2,7 +2,7 @@ import PDFDocument from 'pdfkit';
 import fs from 'fs';
 import { prisma } from '../db';
 import { BrevoAdapter } from './communication/providers/BrevoAdapter';
-import { getClinicBranding, cleanDoctorName, formatHumanDate, ClinicBranding, resolveSignaturePath } from './pdf/clinicBranding';
+import { getClinicBranding, cleanDoctorName, formatHumanDate, formatDateDMY, ClinicBranding, resolveSignaturePath } from './pdf/clinicBranding';
 import { PDF_THEME } from './pdf/pdfTheme';
 import {
   initPDFDocument,
@@ -129,7 +129,7 @@ export class ExternalAdviceService {
           </tr>
           <tr>
             <td style="padding: 4px 0; color: #64748b; font-weight: 600;">Consultation Date:</td>
-            <td style="padding: 4px 0; color: #0f172a;">${new Date(advice.createdAt).toLocaleDateString()}</td>
+            <td style="padding: 4px 0; color: #0f172a;">${formatDateDMY(advice.createdAt)}</td>
           </tr>
         </table>
       </div>

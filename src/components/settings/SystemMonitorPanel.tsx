@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { formatDateTimeDMY } from '../../lib/dateFormat';
 import {
   Activity,
   Database,
@@ -452,12 +453,7 @@ export function SystemMonitorPanel() {
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="font-mono font-bold text-slate-800">{item.errorCode}</div>
                         <div className="text-[11px] text-slate-400">
-                          {new Date(item.createdAt).toLocaleString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {formatDateTimeDMY(item.createdAt)}
                         </div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
@@ -603,9 +599,7 @@ export function SystemMonitorPanel() {
             </DialogTitle>
             <DialogDescription className="text-xs">
               {selectedError &&
-                `${selectedError.source} • ${selectedError.method || ''} ${selectedError.path || ''} • ${new Date(
-                  selectedError.createdAt
-                ).toLocaleString('en-IN')}`}
+                `${selectedError.source} • ${selectedError.method || ''} ${selectedError.path || ''} • ${formatDateTimeDMY(selectedError.createdAt)}`}
             </DialogDescription>
           </DialogHeader>
 

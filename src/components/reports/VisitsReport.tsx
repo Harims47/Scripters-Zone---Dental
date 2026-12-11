@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { Calendar, Users, CheckCircle, XCircle, AlertCircle } from 'lucide-react'
 import { api } from '../../lib/api'
+import { formatDateTimeDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDonutChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -103,7 +104,7 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
       accessorKey: 'visitDateTime',
       cell: ({ row }) => (
         <div className="text-center text-slate-600 text-xs font-mono">
-          {new Date(row.original.visitDateTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+          {formatDateTimeDMY(row.original.visitDateTime)}
         </div>
       )
     },

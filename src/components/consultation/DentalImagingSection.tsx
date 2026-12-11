@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { DragEvent, FormEvent } from 'react';
 import { api } from '../../lib/api';
+import { formatDateDMY } from '../../lib/dateFormat';
 import { useAuth } from '../../context/AuthContext';
 import type { DentalImage, DentalImageType } from '../../types/domain';
 import { DentalImageViewerModal } from './DentalImageViewerModal';
@@ -686,7 +687,7 @@ export function DentalImagingSection({
                         </h5>
                         <p className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
                           <Calendar className="w-3 h-3" />
-                          {new Date(image.createdAt).toLocaleDateString()}
+                          {formatDateDMY(image.createdAt)}
                         </p>
                       </div>
 

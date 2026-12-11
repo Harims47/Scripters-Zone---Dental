@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
+import { formatDateDMY } from '../services/pdf/clinicBranding';
 
 export const getPayments = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -389,7 +390,7 @@ export const exportPartialPayments = async (req: Request, res: Response, next: N
             totalAmount: `₹${amountDue}`,
             paidAmount: `₹${Math.round(totalPaid * 100) / 100}`,
             balance: `₹${balance}`,
-            partialPaymentDate: earliestDate.toLocaleDateString(),
+            partialPaymentDate: formatDateDMY(earliestDate),
             daysOutstanding: `${daysOutstanding} days`,
             _rawDays: daysOutstanding
           });

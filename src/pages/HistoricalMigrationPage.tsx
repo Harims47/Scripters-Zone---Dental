@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatDateDMY } from '../lib/dateFormat';
 import {
   Upload,
   FileText,
@@ -266,7 +267,7 @@ export const HistoricalMigrationPage: React.FC = () => {
                         )}
                       </td>
                       <td className="px-6 py-4 text-slate-500">
-                        {new Date(batch.createdAt).toLocaleDateString()}
+                        {formatDateDMY(batch.createdAt)}
                       </td>
                       <td className="px-6 py-4 text-right space-x-2">
                         <Button

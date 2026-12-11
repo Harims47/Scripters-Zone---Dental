@@ -533,6 +533,13 @@
       "isActive": 1
     },
     {
+      "id": "b8c4e1a2-7f90-4d3b-9c21-5a6e8f01d234",
+      "category": "Surgery",
+      "name": "Implant",
+      "variant": null,
+      "isActive": 1
+    },
+    {
       "id": "ece93384-841e-4b60-8c43-30e69a06eb63",
       "category": "Prosthodontics",
       "name": "Fixed Partial Denture",

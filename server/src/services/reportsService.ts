@@ -1,6 +1,7 @@
 import { prisma } from '../db';
 import { parseDateRange, buildPrismaDateFilter, getDateArrayBetween } from '../utils/dateRangeHelper';
 import { deriveVisitPaymentLabel } from '../utils/paymentStatusHelper';
+import { formatDateDMY } from './pdf/clinicBranding';
 
 /**
  * 1. OVERVIEW REPORT
@@ -777,7 +778,7 @@ export async function getPatientsExportData(params: PatientsFilterParams) {
         if (afterStart && beforeEnd) patientType = 'New';
       }
     }
-    const lastVisit = p.visits[0]?.createdAt ? new Date(p.visits[0].createdAt).toLocaleDateString() : '—';
+    const lastVisit = p.visits[0]?.createdAt ? formatDateDMY(p.visits[0].createdAt) : '—';
 
     return {
       patientId: p.id,
@@ -788,7 +789,7 @@ export async function getPatientsExportData(params: PatientsFilterParams) {
       patientType,
       totalVisitsAllTime: stats?.count || p.visits.length,
       lastVisitDate: lastVisit,
-      registeredDate: new Date(p.createdAt).toLocaleDateString()
+      registeredDate: formatDateDMY(p.createdAt)
     };
   });
 }
@@ -1633,7 +1634,7 @@ export async function getProcurementExportData(params: ProcurementFilterParams) 
     return {
       orderNumber: po.orderNumber,
       supplierName: po.supplier?.name || '—',
-      orderDate: new Date(po.orderDate).toLocaleDateString(),
+      orderDate: formatDateDMY(po.orderDate),
       lineItemsCount: po.items.length,
       orderedQuantity,
       receivedQuantity,

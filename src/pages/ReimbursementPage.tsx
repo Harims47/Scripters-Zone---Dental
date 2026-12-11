@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useClinicContext } from '../context/ClinicContext';
 import { api, API_BASE_URL } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 import { DataTable } from '../components/data-table/data-table';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Badge } from '../components/ui/badge';
@@ -425,7 +426,7 @@ export function ReimbursementPage() {
       header: 'Document Date',
       cell: ({ row }) => (
         <span className="text-xs font-medium text-slate-700">
-          {row.original.documentDate}
+          {formatDateDMY(row.original.documentDate)}
         </span>
       )
     },

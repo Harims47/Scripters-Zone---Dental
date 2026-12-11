@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '../../lib/api';
+import { formatDateDMY } from '../../lib/dateFormat';
 import { toast } from 'react-hot-toast';
 import { Plus, Trash2, Eye, Edit2, Send, XCircle, ShoppingCart, Upload, Image as ImageIcon, FileText, X, Receipt, HandCoins } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -573,7 +574,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
       header: 'Order Date',
       cell: ({ row }) => (
         <span className="text-slate-600 text-xs font-mono">
-          {new Date(row.original.orderDate).toLocaleDateString()}
+          {formatDateDMY(row.original.orderDate)}
         </span>
       )
     },
@@ -881,7 +882,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                 ? (poType === 'MATERIAL'
                   ? 'Procure dental materials, supplies, instruments, and equipment. Stock updates upon delivery reception.'
                   : 'Procure clinical medicines, drugs, and pharmaceuticals. Stock updates upon delivery reception.')
-                : `Order Date: ${selectedOrder ? new Date(selectedOrder.orderDate).toLocaleDateString() : ''}`}
+                : `Order Date: ${selectedOrder ? formatDateDMY(selectedOrder.orderDate) : ''}`}
             </p>
           </div>
 
@@ -903,7 +904,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                       <ReadOnlyField label="Supplier" value={selectedOrder.supplier?.name || '—'} />
                       <ReadOnlyField
                         label="Order Date"
-                        value={new Date(selectedOrder.orderDate).toLocaleDateString()}
+                        value={formatDateDMY(selectedOrder.orderDate)}
                       />
                       {selectedOrder.notes && (
                         <div className="col-span-2">
@@ -1004,7 +1005,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                                       {bill.invoiceNumber}
                                     </td>
                                     <td className="py-2.5 px-3 text-slate-600">
-                                      {new Date(bill.invoiceDate).toLocaleDateString()}
+                                      {formatDateDMY(bill.invoiceDate)}
                                     </td>
                                     <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-800">
                                       ₹{bill.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
@@ -1442,7 +1443,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                           className="accent-teal-600"
                         />
                         <span className="font-mono font-bold text-slate-900">{b.invoiceNumber}</span>
-                        <span className="text-slate-500">({new Date(b.invoiceDate).toLocaleDateString()})</span>
+                        <span className="text-slate-500">({formatDateDMY(b.invoiceDate)})</span>
                       </div>
                       <div className="flex items-center gap-2 text-right">
                         <span className="font-mono text-slate-600">₹{b.amount.toLocaleString()}</span>

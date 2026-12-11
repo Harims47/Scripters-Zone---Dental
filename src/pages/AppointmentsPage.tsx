@@ -24,6 +24,7 @@ import { api } from '../lib/api'
 import type { PaginationMeta, PaginatedResponse } from '../types/domain'
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector'
 import { PatientCompleteHistory } from '../components/history/PatientCompleteHistory'
+import { formatDateDMY } from '../lib/dateFormat'
 
 interface AppointmentRow {
   id: string
@@ -316,7 +317,7 @@ export function AppointmentsPage() {
         }
         return (
           <div>
-            <div className="text-slate-900 font-medium">{cleanDate}</div>
+            <div className="text-slate-900 font-medium">{formatDateDMY(cleanDate)}</div>
             {displayTime && (
               <div className="text-xs text-slate-500">{displayTime}</div>
             )}

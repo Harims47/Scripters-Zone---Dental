@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../../lib/api';
+import { formatDateDMY } from '../../lib/dateFormat';
 import { toast } from 'react-hot-toast';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -127,7 +128,7 @@ export function ReceiveGoodsDialog({
           <div>
             <span className="font-semibold text-slate-500 uppercase tracking-wider block">Order Date</span>
             <span className="font-medium text-slate-700 block">
-              {new Date(purchaseOrder.orderDate).toLocaleDateString()}
+              {formatDateDMY(purchaseOrder.orderDate)}
             </span>
           </div>
           <div>

@@ -7,6 +7,7 @@ import {
 } from '../ui/dialog';
 import { Button } from '../ui/button';
 import type { DentalImage } from '../../types/domain';
+import { formatDateTimeDMY } from '../../lib/dateFormat';
 import {
   ZoomIn,
   ZoomOut,
@@ -64,12 +65,7 @@ export function DentalImageViewerModal({
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   };
 
-  const formattedDate = image.createdAt
-    ? new Date(image.createdAt).toLocaleString(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short'
-    })
-    : '';
+  const formattedDate = image.createdAt ? formatDateTimeDMY(image.createdAt, '') : '';
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>

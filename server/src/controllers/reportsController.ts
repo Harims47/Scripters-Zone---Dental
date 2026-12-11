@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { formatDateDMY } from '../services/pdf/clinicBranding';
 import {
   getOverviewReportData,
   getVisitsReportData,
@@ -545,7 +546,7 @@ export const exportProcurementReport = async (req: Request, res: Response, next:
         return {
           invoiceNumber: b.invoiceNumber,
           supplierName: b.supplier?.name || '—',
-          invoiceDate: new Date(b.invoiceDate).toLocaleDateString(),
+          invoiceDate: formatDateDMY(b.invoiceDate),
           amount: `₹${b.amount}`,
           paid: `₹${paid}`,
           balance: `₹${Math.max(0, b.amount - paid)}`,
@@ -597,7 +598,7 @@ export const exportProcurementReport = async (req: Request, res: Response, next:
       });
 
       const rows = payments.map(p => ({
-        paymentDate: new Date(p.date).toLocaleDateString(),
+        paymentDate: formatDateDMY(p.date),
         invoiceNumber: p.bill?.invoiceNumber || '—',
         supplierName: p.bill?.supplier?.name || '—',
         method: p.method,

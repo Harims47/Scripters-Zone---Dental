@@ -38,6 +38,7 @@ export const NEW_TREATMENT_CATALOG = [
   { category: 'Surgery', name: 'Ankyloglossia', variant: null },
   { category: 'Surgery', name: 'Fixation', variant: null },
   { category: 'Surgery', name: 'Soft Tissue Removal', variant: null },
+  { category: 'Surgery', name: 'Implant', variant: null },
 
   // 6. Pedodontics
   { category: 'Pedodontics', name: 'Filling', variant: null },

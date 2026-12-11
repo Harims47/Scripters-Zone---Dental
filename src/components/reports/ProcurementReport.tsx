@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { ShoppingBag, AlertCircle, FileText, CreditCard, DollarSign, FlaskConical, Building2 } from 'lucide-react'
 import { api } from '../../lib/api'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDonutChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -146,7 +147,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       accessorKey: 'orderDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-600">
-          {new Date(row.original.orderDate).toLocaleDateString()}
+          {formatDateDMY(row.original.orderDate)}
         </span>
       )
     },
@@ -202,7 +203,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       accessorKey: 'invoiceDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-600">
-          {new Date(row.original.invoiceDate).toLocaleDateString()}
+          {formatDateDMY(row.original.invoiceDate)}
         </span>
       )
     },
@@ -241,7 +242,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       accessorKey: 'date',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-600">
-          {new Date(row.original.date).toLocaleDateString()}
+          {formatDateDMY(row.original.date)}
         </span>
       )
     },
@@ -317,7 +318,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       accessorKey: 'lastOrderDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-500">
-          {row.original.lastOrderDate ? new Date(row.original.lastOrderDate).toLocaleDateString() : '—'}
+          {row.original.lastOrderDate ? formatDateDMY(row.original.lastOrderDate) : '—'}
         </span>
       )
     }
@@ -329,7 +330,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       accessorKey: 'orderDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-600">
-          {new Date(row.original.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+          {formatDateDMY(row.original.orderDate)}
         </span>
       )
     },
@@ -401,7 +402,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       accessorKey: 'sentDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-500">
-          {row.original.sentDate ? new Date(row.original.sentDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+          {row.original.sentDate ? formatDateDMY(row.original.sentDate) : '—'}
         </span>
       )
     },
@@ -410,7 +411,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       accessorKey: 'receivedDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-500">
-          {row.original.receivedDate ? new Date(row.original.receivedDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+          {row.original.receivedDate ? formatDateDMY(row.original.receivedDate) : '—'}
         </span>
       )
     }

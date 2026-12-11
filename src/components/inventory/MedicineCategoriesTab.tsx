@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../lib/api';
+import { formatDateDMY } from '../../lib/dateFormat';
 import { toast } from 'react-hot-toast';
 import { Plus, Edit2, Eye, Search, Tags, Ban, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -386,11 +387,7 @@ export function MedicineCategoriesTab({ onCategoriesChanged }: MedicineCategorie
                     <ReadOnlyField label="Associated Medicines" value={`${selectedCategory._count?.medicines ?? 0} medicines assigned`} />
                     <ReadOnlyField
                       label="Created At"
-                      value={new Date(selectedCategory.createdAt).toLocaleDateString(undefined, {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric'
-                      })}
+                      value={formatDateDMY(selectedCategory.createdAt)}
                     />
                   </div>
                 </DrawerSection>

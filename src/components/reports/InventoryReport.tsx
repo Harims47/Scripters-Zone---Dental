@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { ArrowDownRight, ArrowUpRight, SlidersHorizontal, AlertCircle } from 'lucide-react'
 import { api } from '../../lib/api'
+import { formatDateTimeDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgBarChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -112,7 +113,7 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
       accessorKey: 'dateTime',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-600">
-          {new Date(row.original.dateTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+          {formatDateTimeDMY(row.original.dateTime)}
         </span>
       )
     },

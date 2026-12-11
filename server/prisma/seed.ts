@@ -72,6 +72,7 @@ async function seedMasterCatalogs() {
     { category: 'Surgery', name: 'Ankyloglossia' },
     { category: 'Surgery', name: 'Fixation' },
     { category: 'Surgery', name: 'Soft Tissue Removal' },
+    { category: 'Surgery', name: 'Implant' },
 
     // 6. Pedodontics
     { category: 'Pedodontics', name: 'Filling' },
