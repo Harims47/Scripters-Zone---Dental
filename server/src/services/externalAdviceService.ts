@@ -2,7 +2,8 @@ import PDFDocument from 'pdfkit';
 import fs from 'fs';
 import { prisma } from '../db';
 import { BrevoAdapter } from './communication/providers/BrevoAdapter';
-import { getClinicBranding, cleanDoctorName, formatHumanDate, formatDateDMY, ClinicBranding, resolveSignaturePath } from './pdf/clinicBranding';
+import { getClinicBranding, getHeadDoctorSignatory, cleanDoctorName, formatHumanDate, formatDateDMY, ClinicBranding } from './pdf/clinicBranding';
+import { resolveHeadDoctorDetails } from '../utils/headDoctorHelper';
 import { PDF_THEME } from './pdf/pdfTheme';
 import {
   initPDFDocument,
@@ -10,6 +11,7 @@ import {
   renderDocumentTitle,
   renderUnifiedInfoCard,
   renderSectionHeader,
+  renderSignatureImage,
   finalizeDocumentWithFooters
 } from './pdf/pdfComponents';
 
@@ -51,6 +53,8 @@ export class ExternalAdviceService {
     }
 
     const branding = getClinicBranding();
+    const headDoctor = await resolveHeadDoctorDetails();
+    const headSig = getHeadDoctorSignatory(branding, headDoctor);
 
     // Fetch doctor name
     let treatingDoctorName = 'Treating Dental Surgeon';
@@ -157,7 +161,7 @@ ${advice.clinicalQuery}
 
       <div style="margin-top: 30px; padding-top: 16px; border-top: 1px dashed #cbd5e1; font-size: 13px;">
         <p style="margin: 0; font-weight: 700; color: #0f172a;">${treatingDoctorName}</p>
-        <p style="margin: 0; color: #64748b; font-size: 12px;">Dental Surgeon • Reg. No: 1305 • ${branding.name}</p>
+        <p style="margin: 0; color: #64748b; font-size: 12px;">Dental Surgeon • ${branding.name}</p>
       </div>
     </div>
 
@@ -212,6 +216,8 @@ ${advice.clinicalQuery}
     }
 
     const branding = getClinicBranding();
+    const headDoctor = await resolveHeadDoctorDetails();
+    const headSig = getHeadDoctorSignatory(branding, headDoctor);
 
     let treatingDoctorName = 'Dr. N MOHAMED RAFI B D S';
     if (advice.doctorId) {
@@ -346,37 +352,32 @@ ${advice.clinicalQuery}
 
       currentY += boxHeight + 16;
 
-      // Treating Dental Doctor Signature Block
+      // Head Doctor Signature Block below signature
       const sigX = doc.page.width - margin - 200;
-      const sigPath = resolveSignaturePath();
-      if (sigPath && fs.existsSync(sigPath)) {
-        try {
-          doc.image(sigPath, sigX + 200 - 95, currentY, { width: 95, height: 24 });
-          currentY += 26;
-        } catch (err) {
-          console.error('Failed to render advice signature:', err);
-        }
+      const adviceSigLineY = currentY + 44;
+      if (renderSignatureImage(doc, sigX + 200, adviceSigLineY, 150, 42)) {
+        currentY = adviceSigLineY + 2;
       }
       doc.font(PDF_THEME.fonts.bold)
         .fontSize(9)
         .fillColor(PDF_THEME.colors.textDark)
-        .text(cleanDoctorName(treatingDoctorName), sigX, currentY, { width: 200, align: 'right' });
+        .text(headSig.name, sigX, currentY, { width: 200, align: 'right' });
       currentY += 12;
 
       doc.font(PDF_THEME.fonts.regular)
         .fontSize(8)
         .fillColor(PDF_THEME.colors.textLight)
-        .text(`Treating Dental Surgeon • Reg. No: 1305 • ${branding.name}`, sigX, currentY, { width: 200, align: 'right' });
-      if (branding.phone) {
-        currentY += 10;
-        doc.text(`Ph: ${branding.phone}`, sigX, currentY, { width: 200, align: 'right' });
-      }
+        .text(`${headSig.title} • Reg. No: ${headSig.regNo} • ${headSig.clinicName}`, sigX, currentY, { width: 200, align: 'right' });
+        if (headSig.phone) {
+          currentY += 10;
+          doc.text(`Ph: ${headSig.phone}`, sigX, currentY, { width: 200, align: 'right' });
+        }
 
-      finalizeDocumentWithFooters(doc, branding, {
-        disclaimer: 'This medical advice request is for clinical decision-making and patient safety during dental intervention.'
+        finalizeDocumentWithFooters(doc, branding, {
+          disclaimer: 'This medical advice request is for clinical decision-making and patient safety during dental intervention.'
+        });
+
+        doc.end();
       });
-
-      doc.end();
-    });
   }
 }

@@ -11,6 +11,43 @@ export interface ClinicBranding {
   signaturePath?: string | null;
 }
 
+export interface HeadDoctorInput {
+  name?: string | null;
+  regNo?: string | null;
+  phone?: string | null;
+}
+
+export interface SignatoryInfo {
+  name: string;
+  title: string;
+  regNo: string;
+  clinicName: string;
+  phone?: string;
+  email?: string;
+}
+
+export const HEAD_DOCTOR_DEFAULTS = {
+  name: 'Dr. N MOHAMED RAFI B D S',
+  title: 'Dental Surgeon',
+  regNo: '1305'
+} as const;
+
+/**
+ * Returns authoritative Head Doctor signatory details to display below the digital signature
+ * on all downloadable PDFs (never substitutes a duty doctor beneath the Head Doctor's signature).
+ */
+export const getHeadDoctorSignatory = (
+  branding: ClinicBranding,
+  headDoctor?: HeadDoctorInput | null
+): SignatoryInfo => ({
+  name: headDoctor?.name?.trim() ? cleanDoctorName(headDoctor.name) : HEAD_DOCTOR_DEFAULTS.name,
+  title: HEAD_DOCTOR_DEFAULTS.title,
+  regNo: headDoctor?.regNo?.trim() || HEAD_DOCTOR_DEFAULTS.regNo,
+  clinicName: branding.name,
+  phone: branding.phone,
+  email: branding.email
+});
+
 /**
  * Resolves the clinic logo asset on disk.
  * Returns absolute path if found, or null if unconfigured.
@@ -43,6 +80,16 @@ export const resolveLogoPath = (): string | null => {
  */
 export const resolveSignaturePath = (): string | null => {
   const candidatePaths = [
+    path.join(process.cwd(), 'server/src/assets/bria-rmbg3-cutout.png'),
+    path.join(process.cwd(), 'src/assets/bria-rmbg3-cutout.png'),
+    path.join(process.cwd(), 'public/bria-rmbg3-cutout.png'),
+    path.join(process.cwd(), '../public/bria-rmbg3-cutout.png'),
+    path.join(__dirname, '../../assets/bria-rmbg3-cutout.png'),
+    path.join(__dirname, '../../../public/bria-rmbg3-cutout.png'),
+    path.join(__dirname, '../../../src/assets/bria-rmbg3-cutout.png'),
+    path.join(process.cwd(), 'dist/bria-rmbg3-cutout.png'),
+    path.join(process.cwd(), '../dist/bria-rmbg3-cutout.png'),
+    path.join(__dirname, '../../../../public/bria-rmbg3-cutout.png'),
     path.join(process.cwd(), 'server/src/assets/signature.jpg'),
     path.join(process.cwd(), 'src/assets/signature.jpg'),
     path.join(process.cwd(), 'public/signature.jpg'),

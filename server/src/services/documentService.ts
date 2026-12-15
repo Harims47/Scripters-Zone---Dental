@@ -5,11 +5,13 @@ import fs from 'fs';
 import { PDF_THEME } from './pdf/pdfTheme';
 import {
   ClinicBranding,
+  HeadDoctorInput,
+  HEAD_DOCTOR_DEFAULTS,
   getClinicBranding,
+  getHeadDoctorSignatory,
   formatCurrency,
   formatHumanDate,
   resolveLogoPath,
-  resolveSignaturePath,
   cleanDoctorName,
   numberToWordsIndian,
   formatStaffRoleOrName
@@ -24,6 +26,7 @@ import {
   renderSectionHeader,
   renderFinancialSummary,
   renderSignatureBlock,
+  renderSignatureImage,
   finalizeDocumentWithFooters
 } from './pdf/pdfComponents';
 
@@ -42,6 +45,7 @@ export interface PrescriptionData {
   visitId?: string; // accepted in data payload, NEVER exposed on PDF
   doctorName?: string;
   doctorRegNo?: string;
+  headDoctor?: HeadDoctorInput | null;
   diagnosis?: string;
   notes?: string;
   items: {
@@ -95,6 +99,7 @@ export interface ReceiptData {
   receivedBy: string;
   doctorName?: string;
   doctorRegNo?: string;
+  headDoctor?: HeadDoctorInput | null;
   paymentNotes?: string;
   discount?: number;
   discountReason?: string;
@@ -114,6 +119,7 @@ export interface InvoiceData {
   patientPhone?: string;
   doctorName?: string;
   doctorRegNo?: string;
+  headDoctor?: HeadDoctorInput | null;
   consultationFee: number;
   treatmentFee: number;
   medicineCost: number;
@@ -177,6 +183,7 @@ export interface ReimbursementPDFData {
   patientPhone?: string | null;
   doctorName?: string | null;
   doctorRegNo?: string | null;
+  headDoctor?: HeadDoctorInput | null;
   clinicName?: string | null;
   clinicAddress?: string | null;
   clinicPhone?: string | null;
@@ -233,258 +240,249 @@ export const generatePrescriptionPDF = async (data: PrescriptionData): Promise<B
 
     const docName = data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A'
       ? cleanDoctorName(data.doctorName)
-      : 'Dr. N MOHAMED RAFI B D S';
-    const docRegNo = data.doctorRegNo || '1305';
+      : HEAD_DOCTOR_DEFAULTS.name;
 
-    // Unified Info Card — strictly authentic clinical metadata (no dummy departments or fabricated values)
-    const patientItems = [
-      { label: 'Patient Name :', value: data.patientName },
-      { label: 'Age :', value: data.patientAge ? `${data.patientAge} Yrs` : '—' },
-      { label: 'Gender :', value: data.patientGender || '—' },
-      { label: 'Phone No :', value: data.patientPhone || '—' }
-    ];
+// Unified Info Card — strictly authentic clinical metadata (no dummy departments or fabricated values)
+const patientItems = [
+  { label: 'Patient Name :', value: data.patientName },
+  { label: 'Age :', value: data.patientAge ? `${data.patientAge} Yrs` : '—' },
+  { label: 'Gender :', value: data.patientGender || '—' },
+  { label: 'Phone No :', value: data.patientPhone || '—' }
+];
 
-    const metaItems: { label: string; value: string }[] = [
-      { label: 'Prescription Date :', value: formatHumanDate(data.visitDate) },
-      { label: 'Doctor In-Charge :', value: docName },
-      { label: 'Doctor Reg. No :', value: docRegNo }
-    ];
+const metaItems: { label: string; value: string }[] = [
+  { label: 'Prescription Date :', value: formatHumanDate(data.visitDate) },
+      { label: 'Doctor In-Charge :', value: docName }
+];
 
-    if (data.diagnosis && data.diagnosis.trim()) {
-      metaItems.push({ label: 'Chief Complaint :', value: data.diagnosis.trim() });
-    }
+if (data.diagnosis && data.diagnosis.trim()) {
+  metaItems.push({ label: 'Chief Complaint :', value: data.diagnosis.trim() });
+}
 
-    currentY = renderUnifiedInfoCard(doc, {
-      leftItems: patientItems,
-      rightItems: metaItems,
-      y: currentY,
-      margin
-    });
-    currentY += 24;
+currentY = renderUnifiedInfoCard(doc, {
+  leftItems: patientItems,
+  rightItems: metaItems,
+  y: currentY,
+  margin
+});
+currentY += 24;
 
-    // Prescribed Medicines Section Header
-    currentY = renderSectionHeader(doc, 'PRESCRIBED MEDICINES (Rx)', currentY, margin);
-    currentY += 6;
+// Prescribed Medicines Section Header
+currentY = renderSectionHeader(doc, 'PRESCRIBED MEDICINES (Rx)', currentY, margin);
+currentY += 6;
 
-    const tableTop = currentY;
-    const tableWidth = doc.page.width - margin * 2; // 515.28 pt
+const tableTop = currentY;
+const tableWidth = doc.page.width - margin * 2; // 515.28 pt
 
-    // Column widths summing to 515
-    const colW = {
-      num: 24,
-      medicine: 150,
-      dosage: 65,
-      frequency: 95,
-      duration: 55,
-      qty: 35,
-      directions: 91
-    };
+// Column widths summing to 515
+const colW = {
+  num: 24,
+  medicine: 150,
+  dosage: 65,
+  frequency: 95,
+  duration: 55,
+  qty: 35,
+  directions: 91
+};
 
-    // Table Header Row
-    doc.fillColor(PDF_THEME.colors.headerBg).rect(margin, tableTop, tableWidth, 26).fill();
-    doc.rect(margin, tableTop, tableWidth, 26).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
+// Table Header Row
+doc.fillColor(PDF_THEME.colors.headerBg).rect(margin, tableTop, tableWidth, 26).fill();
+doc.rect(margin, tableTop, tableWidth, 26).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
 
-    doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy);
-    doc.text('#', margin + 6, tableTop + 8, { width: colW.num });
-    doc.text('MEDICINE / DRUG', margin + colW.num + 6, tableTop + 8, { width: colW.medicine });
-    doc.text('DOSAGE', margin + colW.num + colW.medicine + 4, tableTop + 8, { width: colW.dosage });
-    doc.text('FREQUENCY / TIMING', margin + colW.num + colW.medicine + colW.dosage + 4, tableTop + 8, { width: colW.frequency });
-    doc.text('DURATION', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + 4, tableTop + 8, { width: colW.duration });
-    doc.text('QTY', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + 4, tableTop + 8, { width: colW.qty, align: 'center' });
-    doc.text('DIRECTIONS / FOOD', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + colW.qty + 4, tableTop + 8, { width: colW.directions });
+doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy);
+doc.text('#', margin + 6, tableTop + 8, { width: colW.num });
+doc.text('MEDICINE / DRUG', margin + colW.num + 6, tableTop + 8, { width: colW.medicine });
+doc.text('DOSAGE', margin + colW.num + colW.medicine + 4, tableTop + 8, { width: colW.dosage });
+doc.text('FREQUENCY / TIMING', margin + colW.num + colW.medicine + colW.dosage + 4, tableTop + 8, { width: colW.frequency });
+doc.text('DURATION', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + 4, tableTop + 8, { width: colW.duration });
+doc.text('QTY', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + 4, tableTop + 8, { width: colW.qty, align: 'center' });
+doc.text('DIRECTIONS / FOOD', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + colW.qty + 4, tableTop + 8, { width: colW.directions });
 
-    let rowY = tableTop + 26;
+let rowY = tableTop + 26;
 
-    if (!data.items || data.items.length === 0) {
-      doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, rowY, tableWidth, 34).fill();
-      doc.rect(margin, rowY, tableWidth, 34).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
-      doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textMuted)
-        .text('No prescribed medicines recorded for this consultation.', margin + 14, rowY + 11, { width: tableWidth - 28, align: 'center' });
-      rowY += 34;
-    } else {
-      data.items.forEach((item, idx) => {
-        const rowH = 28;
+if (!data.items || data.items.length === 0) {
+  doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, rowY, tableWidth, 34).fill();
+  doc.rect(margin, rowY, tableWidth, 34).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
+  doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textMuted)
+    .text('No prescribed medicines recorded for this consultation.', margin + 14, rowY + 11, { width: tableWidth - 28, align: 'center' });
+  rowY += 34;
+} else {
+  data.items.forEach((item, idx) => {
+    const rowH = 28;
 
-        // Auto page break if table exceeds printable page area
-        if (rowY + rowH > doc.page.height - 180) {
-          doc.addPage();
-          rowY = margin + 20;
-
-          // Re-render table header on subsequent page
-          doc.fillColor(PDF_THEME.colors.headerBg).rect(margin, rowY, tableWidth, 26).fill();
-          doc.rect(margin, rowY, tableWidth, 26).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
-          doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy);
-          doc.text('#', margin + 6, rowY + 8, { width: colW.num });
-          doc.text('MEDICINE / DRUG', margin + colW.num + 6, rowY + 8, { width: colW.medicine });
-          doc.text('DOSAGE', margin + colW.num + colW.medicine + 4, rowY + 8, { width: colW.dosage });
-          doc.text('FREQUENCY / TIMING', margin + colW.num + colW.medicine + colW.dosage + 4, rowY + 8, { width: colW.frequency });
-          doc.text('DURATION', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + 4, rowY + 8, { width: colW.duration });
-          doc.text('QTY', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + 4, rowY + 8, { width: colW.qty, align: 'center' });
-          doc.text('DIRECTIONS / FOOD', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + colW.qty + 4, rowY + 8, { width: colW.directions });
-          rowY += 26;
-        }
-
-        // Row background and outer border
-        doc.fillColor(idx % 2 === 0 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, rowH).fill();
-        doc.rect(margin, rowY, tableWidth, rowH).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
-
-        // 1. Row Index
-        doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted)
-          .text(String(idx + 1), margin + 6, rowY + 8, { width: colW.num });
-
-        // 2. Medicine Name (Clean, strictly clinical — no inventory units like "20 unit")
-        const medX = margin + colW.num + 6;
-        doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
-          .text(item.medicineName, medX, rowY + 8, { width: colW.medicine - 8 });
-
-        // 3. Dosage
-        const dosageX = margin + colW.num + colW.medicine + 4;
-        doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
-          .text(item.dosage || '—', dosageX, rowY + 8, { width: colW.dosage - 6 });
-
-        // 4. Frequency / Timing
-        const freqX = dosageX + colW.dosage;
-        doc.font(PDF_THEME.fonts.bold).fontSize(8).fillColor(PDF_THEME.colors.primaryNavy)
-          .text(item.frequency || '—', freqX, rowY + 8, { width: colW.frequency - 6 });
-
-        // 5. Duration
-        const durX = freqX + colW.frequency;
-        doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
-          .text(item.duration || '—', durX, rowY + 8, { width: colW.duration - 6 });
-
-        // 6. Quantity
-        const qtyX = durX + colW.duration;
-        doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.primaryTeal)
-          .text(String(item.quantity || 1), qtyX, rowY + 8, { width: colW.qty, align: 'center' });
-
-        // 7. Directions / Food Instructions
-        const dirX = qtyX + colW.qty;
-        doc.font(PDF_THEME.fonts.regular).fontSize(7.5).fillColor(PDF_THEME.colors.textMuted)
-          .text(item.instructions || 'As advised', dirX, rowY + 8, { width: colW.directions - 6 });
-
-        rowY += rowH;
-      });
-    }
-
-    currentY = rowY + 20;
-
-    // Measure total needed height for Advice Box so text never overlaps
-    const notesW = 260;
-    const noteContentW = notesW - 20;
-    const standardAdvice = [
-      '• Take medications strictly at prescribed timings (Before/After meals as indicated).',
-      '• Complete the full course of prescribed medicines. Do not stop early without advice.',
-      '• In case of any allergy, rash, or unusual symptom, discontinue and contact clinic.',
-      '• Maintain proper oral hygiene: brush twice daily and rinse mouth thoroughly after meals.'
-    ];
-
-    let neededH = 24; // title
-    if (data.notes && data.notes.trim()) {
-      doc.font(PDF_THEME.fonts.bold).fontSize(7.5);
-      neededH += doc.heightOfString(`• Clinical Note: "${data.notes.trim()}"`, { width: noteContentW, lineGap: 2 }) + 6;
-    }
-    doc.font(PDF_THEME.fonts.regular).fontSize(7.5);
-    for (const line of standardAdvice) {
-      neededH += doc.heightOfString(line, { width: noteContentW, lineGap: 2 }) + 5;
-    }
-    const notesH = Math.max(115, neededH + 10);
-
-    // Ensure sufficient room for lower Section
-    if (currentY + notesH + 20 > doc.page.height - 40) {
+    // Auto page break if table exceeds printable page area
+    if (rowY + rowH > doc.page.height - 180) {
       doc.addPage();
-      currentY = margin + 20;
+      rowY = margin + 20;
+
+      // Re-render table header on subsequent page
+      doc.fillColor(PDF_THEME.colors.headerBg).rect(margin, rowY, tableWidth, 26).fill();
+      doc.rect(margin, rowY, tableWidth, 26).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
+      doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy);
+      doc.text('#', margin + 6, rowY + 8, { width: colW.num });
+      doc.text('MEDICINE / DRUG', margin + colW.num + 6, rowY + 8, { width: colW.medicine });
+      doc.text('DOSAGE', margin + colW.num + colW.medicine + 4, rowY + 8, { width: colW.dosage });
+      doc.text('FREQUENCY / TIMING', margin + colW.num + colW.medicine + colW.dosage + 4, rowY + 8, { width: colW.frequency });
+      doc.text('DURATION', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + 4, rowY + 8, { width: colW.duration });
+      doc.text('QTY', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + 4, rowY + 8, { width: colW.qty, align: 'center' });
+      doc.text('DIRECTIONS / FOOD', margin + colW.num + colW.medicine + colW.dosage + colW.frequency + colW.duration + colW.qty + 4, rowY + 8, { width: colW.directions });
+      rowY += 26;
     }
 
-    const lowerY = currentY;
+    // Row background and outer border
+    doc.fillColor(idx % 2 === 0 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight).rect(margin, rowY, tableWidth, rowH).fill();
+    doc.rect(margin, rowY, tableWidth, rowH).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
 
-    // ── 1. Left Box: Patient Advice & Clinical Instructions ──
-    doc.fillColor(PDF_THEME.colors.bgLight).rect(margin, lowerY, notesW, notesH).fill();
-    doc.rect(margin, lowerY, notesW, notesH).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
-
-    doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy)
-      .text('ADVICE & GENERAL INSTRUCTIONS', margin + 10, lowerY + 9);
-
-    let curNoteY = lowerY + 24;
-
-    if (data.notes && data.notes.trim()) {
-      doc.font(PDF_THEME.fonts.bold).fontSize(7.5).fillColor(PDF_THEME.colors.primaryNavy);
-      const noteStr = `• Clinical Note: "${data.notes.trim()}"`;
-      const h = doc.heightOfString(noteStr, { width: noteContentW, lineGap: 2 });
-      doc.text(noteStr, margin + 10, curNoteY, { width: noteContentW, lineGap: 2 });
-      curNoteY += h + 5;
-    }
-
-    doc.font(PDF_THEME.fonts.regular).fontSize(7.5).fillColor(PDF_THEME.colors.textMuted);
-    for (const line of standardAdvice) {
-      const h = doc.heightOfString(line, { width: noteContentW, lineGap: 2 });
-      doc.text(line, margin + 10, curNoteY, { width: noteContentW, lineGap: 2 });
-      curNoteY += h + 4.5;
-    }
-
-    // ── 2. Center Box: Google Maps Location QR Code ──
-    const qrX = margin + notesW + 10;
-    const qrW = 100;
-
-    doc.fillColor(PDF_THEME.colors.bgLight).rect(qrX, lowerY, qrW, notesH).fill();
-    doc.rect(qrX, lowerY, qrW, notesH).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
-
-    doc.font(PDF_THEME.fonts.bold).fontSize(7.5).fillColor(PDF_THEME.colors.primaryNavy)
-      .text('CLINIC LOCATION', qrX, lowerY + 8, { width: qrW, align: 'center' });
-
-    if (qrBuffer) {
-      const qrSize = 64;
-      const imgX = qrX + (qrW - qrSize) / 2;
-      const imgY = lowerY + 20;
-      doc.image(qrBuffer, imgX, imgY, { width: qrSize, height: qrSize });
-    }
-
-    doc.font(PDF_THEME.fonts.bold).fontSize(6.5).fillColor(PDF_THEME.colors.primaryTeal)
-      .text('SCAN FOR GOOGLE\nLOCATION', qrX, lowerY + 88, { width: qrW, align: 'center', lineGap: 1 });
-
-    // ── 3. Right Box: Authorized Signatory Block ──
-    const sigX = qrX + qrW + 10;
-    const sigW = doc.page.width - margin - sigX;
-
+    // 1. Row Index
     doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted)
-      .text('Authorized Signatory', sigX, lowerY + 9, { width: sigW, align: 'right' });
+      .text(String(idx + 1), margin + 6, rowY + 8, { width: colW.num });
 
-    const sigLineY = lowerY + 54;
+    // 2. Medicine Name (Clean, strictly clinical — no inventory units like "20 unit")
+    const medX = margin + colW.num + 6;
+    doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
+      .text(item.medicineName, medX, rowY + 8, { width: colW.medicine - 8 });
 
-    // Render digital signature image right above the signature line
-    const sigPath = resolveSignaturePath();
-    if (sigPath && fs.existsSync(sigPath)) {
-      try {
-        const pSigW = 100;
-        const pSigH = 25;
-        doc.image(sigPath, sigX + sigW - pSigW, sigLineY - pSigH - 2, { width: pSigW, height: pSigH });
-      } catch (err) {
-        console.error('Failed to render signature in prescription:', err);
-      }
-    }
+    // 3. Dosage
+    const dosageX = margin + colW.num + colW.medicine + 4;
+    doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
+      .text(item.dosage || '—', dosageX, rowY + 8, { width: colW.dosage - 6 });
 
-    doc.moveTo(sigX + 10, sigLineY).lineTo(sigX + sigW, sigLineY).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
+    // 4. Frequency / Timing
+    const freqX = dosageX + colW.dosage;
+    doc.font(PDF_THEME.fonts.bold).fontSize(8).fillColor(PDF_THEME.colors.primaryNavy)
+      .text(item.frequency || '—', freqX, rowY + 8, { width: colW.frequency - 6 });
 
-    doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.primaryNavy)
-      .text(docName, sigX, sigLineY + 6, { width: sigW, align: 'right' });
+    // 5. Duration
+    const durX = freqX + colW.frequency;
+    doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
+      .text(item.duration || '—', durX, rowY + 8, { width: colW.duration - 6 });
 
-    doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
-      .text('Dental Surgeon', sigX, sigLineY + 18, { width: sigW, align: 'right' })
-      .text(`Reg. No: ${docRegNo}`, sigX, sigLineY + 29, { width: sigW, align: 'right' })
-      .text(branding.name, sigX, sigLineY + 40, { width: sigW, align: 'right' });
+    // 6. Quantity
+    const qtyX = durX + colW.duration;
+    doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.primaryTeal)
+      .text(String(item.quantity || 1), qtyX, rowY + 8, { width: colW.qty, align: 'center' });
 
-    if (branding.phone) {
-      doc.font(PDF_THEME.fonts.regular).fontSize(7.5).fillColor(PDF_THEME.colors.textLight)
-        .text(`Ph: ${branding.phone}`, sigX, sigLineY + 51, { width: sigW, align: 'right' });
-    }
+    // 7. Directions / Food Instructions
+    const dirX = qtyX + colW.qty;
+    doc.font(PDF_THEME.fonts.regular).fontSize(7.5).fillColor(PDF_THEME.colors.textMuted)
+      .text(item.instructions || 'As advised', dirX, rowY + 8, { width: colW.directions - 6 });
 
-    // Finalize with two-pass footers (Clinic info, disclaimer & Page X of Y)
-    finalizeDocumentWithFooters(doc, branding, {
-      disclaimer: 'This prescription is valid under registered medical/dental supervision. Please adhere strictly to prescribed dosages.',
-      margin
-    });
-
-    doc.end();
+    rowY += rowH;
   });
+}
+
+currentY = rowY + 20;
+
+// Measure total needed height for Advice Box so text never overlaps
+const notesW = 260;
+const noteContentW = notesW - 20;
+const standardAdvice = [
+  '• Take medications strictly at prescribed timings (Before/After meals as indicated).',
+  '• Complete the full course of prescribed medicines. Do not stop early without advice.',
+  '• In case of any allergy, rash, or unusual symptom, discontinue and contact clinic.',
+  '• Maintain proper oral hygiene: brush twice daily and rinse mouth thoroughly after meals.'
+];
+
+let neededH = 24; // title
+if (data.notes && data.notes.trim()) {
+  doc.font(PDF_THEME.fonts.bold).fontSize(7.5);
+  neededH += doc.heightOfString(`• Clinical Note: "${data.notes.trim()}"`, { width: noteContentW, lineGap: 2 }) + 6;
+}
+doc.font(PDF_THEME.fonts.regular).fontSize(7.5);
+for (const line of standardAdvice) {
+  neededH += doc.heightOfString(line, { width: noteContentW, lineGap: 2 }) + 5;
+}
+const notesH = Math.max(115, neededH + 10);
+
+// Ensure sufficient room for lower Section
+if (currentY + notesH + 20 > doc.page.height - 40) {
+  doc.addPage();
+  currentY = margin + 20;
+}
+
+const lowerY = currentY;
+
+// ── 1. Left Box: Patient Advice & Clinical Instructions ──
+doc.fillColor(PDF_THEME.colors.bgLight).rect(margin, lowerY, notesW, notesH).fill();
+doc.rect(margin, lowerY, notesW, notesH).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
+
+doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy)
+  .text('ADVICE & GENERAL INSTRUCTIONS', margin + 10, lowerY + 9);
+
+let curNoteY = lowerY + 24;
+
+if (data.notes && data.notes.trim()) {
+  doc.font(PDF_THEME.fonts.bold).fontSize(7.5).fillColor(PDF_THEME.colors.primaryNavy);
+  const noteStr = `• Clinical Note: "${data.notes.trim()}"`;
+  const h = doc.heightOfString(noteStr, { width: noteContentW, lineGap: 2 });
+  doc.text(noteStr, margin + 10, curNoteY, { width: noteContentW, lineGap: 2 });
+  curNoteY += h + 5;
+}
+
+doc.font(PDF_THEME.fonts.regular).fontSize(7.5).fillColor(PDF_THEME.colors.textMuted);
+for (const line of standardAdvice) {
+  const h = doc.heightOfString(line, { width: noteContentW, lineGap: 2 });
+  doc.text(line, margin + 10, curNoteY, { width: noteContentW, lineGap: 2 });
+  curNoteY += h + 4.5;
+}
+
+// ── 2. Center Box: Google Maps Location QR Code ──
+const qrX = margin + notesW + 10;
+const qrW = 100;
+
+doc.fillColor(PDF_THEME.colors.bgLight).rect(qrX, lowerY, qrW, notesH).fill();
+doc.rect(qrX, lowerY, qrW, notesH).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
+
+doc.font(PDF_THEME.fonts.bold).fontSize(7.5).fillColor(PDF_THEME.colors.primaryNavy)
+  .text('CLINIC LOCATION', qrX, lowerY + 8, { width: qrW, align: 'center' });
+
+if (qrBuffer) {
+  const qrSize = 64;
+  const imgX = qrX + (qrW - qrSize) / 2;
+  const imgY = lowerY + 20;
+  doc.image(qrBuffer, imgX, imgY, { width: qrSize, height: qrSize });
+}
+
+doc.font(PDF_THEME.fonts.bold).fontSize(6.5).fillColor(PDF_THEME.colors.primaryTeal)
+  .text('SCAN FOR GOOGLE\nLOCATION', qrX, lowerY + 88, { width: qrW, align: 'center', lineGap: 1 });
+
+// ── 3. Right Box: Authorized Signatory Block ──
+const sigX = qrX + qrW + 10;
+const sigW = doc.page.width - margin - sigX;
+
+doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted)
+  .text('Authorized Signatory', sigX, lowerY + 9, { width: sigW, align: 'right' });
+
+const sigLineY = lowerY + 58;
+
+// Render digital signature image right above the signature line
+renderSignatureImage(doc, sigX + sigW, sigLineY, 150, 40);
+
+doc.moveTo(sigX + 10, sigLineY).lineTo(sigX + sigW, sigLineY).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
+
+const headSig = getHeadDoctorSignatory(branding, data.headDoctor);
+
+doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.primaryNavy)
+      .text(headSig.name, sigX, sigLineY + 6, { width: sigW, align: 'right' });
+
+doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+      .text(headSig.title, sigX, sigLineY + 18, { width: sigW, align: 'right' })
+  .text(`Reg. No: ${headSig.regNo}`, sigX, sigLineY + 29, { width: sigW, align: 'right' })
+  .text(headSig.clinicName, sigX, sigLineY + 40, { width: sigW, align: 'right' });
+
+  if (headSig.phone) {
+    doc.font(PDF_THEME.fonts.regular).fontSize(7.5).fillColor(PDF_THEME.colors.textLight)
+        .text(`Ph: ${headSig.phone}`, sigX, sigLineY + 51, { width: sigW, align: 'right' });
+  }
+
+  // Finalize with two-pass footers (Clinic info, disclaimer & Page X of Y)
+  finalizeDocumentWithFooters(doc, branding, {
+    disclaimer: 'This prescription is valid under registered medical/dental supervision. Please adhere strictly to prescribed dosages.',
+    margin
+  });
+
+  doc.end();
+});
 };
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -772,17 +770,10 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
       doc.text('• Please preserve this receipt for personal accounts and medical tax claims.', margin + 12, lowerY + 72, { width: notesW - 24, lineGap: 3 });
     }
 
-    // Right Box: Authorized Signatory Block (aligned at the exact same Y position)
+    // Right Box: Authorized Signatory Block (Head Doctor only below signature)
     renderSignatureBlock(
       doc,
-      {
-        name: docName,
-        title: 'Dental Surgeon',
-        regNo: data.doctorRegNo || '1305',
-        clinicName: branding.name,
-        phone: branding.phone,
-        email: branding.email
-      },
+      getHeadDoctorSignatory(branding, data.headDoctor),
       lowerY,
       margin
     );
@@ -852,185 +843,176 @@ export const generateInvoicePDF = (data: InvoiceData): Promise<Buffer> => {
 
     const docName = data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A'
       ? cleanDoctorName(data.doctorName)
-      : 'Dr. N MOHAMED RAFI B D S';
-    const docRegNo = data.doctorRegNo || '1305';
+      : HEAD_DOCTOR_DEFAULTS.name;
 
-    const metaItems = [
-      { label: 'Invoice No :', value: data.invoiceNumber },
-      { label: 'Invoice Date :', value: formatHumanDate(data.visitDate) },
-      { label: 'Doctor :', value: docName },
-      { label: 'Doctor Reg. No :', value: docRegNo },
-      { label: 'Payment Status :', value: data.status }
-    ];
+const metaItems = [
+  { label: 'Invoice No :', value: data.invoiceNumber },
+  { label: 'Invoice Date :', value: formatHumanDate(data.visitDate) },
+  { label: 'Doctor :', value: docName },
+  { label: 'Payment Status :', value: data.status }
+];
 
-    currentY = renderUnifiedInfoCard(doc, {
-      leftItems: patientItems,
-      rightItems: metaItems,
-      y: currentY,
-      margin
-    });
-    currentY += 16;
+currentY = renderUnifiedInfoCard(doc, {
+  leftItems: patientItems,
+  rightItems: metaItems,
+  y: currentY,
+  margin
+});
+currentY += 16;
 
-    // Itemized Services & Pharmacy Section
-    currentY = renderSectionHeader(doc, 'ITEMIZED SERVICES & PHARMACY', currentY, margin);
+// Itemized Services & Pharmacy Section
+currentY = renderSectionHeader(doc, 'ITEMIZED SERVICES & PHARMACY', currentY, margin);
 
-    const tableWidth = doc.page.width - margin * 2;
-    const colW = {
-      num: 28,
-      desc: tableWidth - 28 - 45 - 80 - 85,
-      qty: 45,
-      rate: 80,
-      amount: 85
-    };
+const tableWidth = doc.page.width - margin * 2;
+const colW = {
+  num: 28,
+  desc: tableWidth - 28 - 45 - 80 - 85,
+  qty: 45,
+  rate: 80,
+  amount: 85
+};
 
-    // Table Header
-    doc.fillColor(PDF_THEME.colors.headerBg).rect(margin, currentY, tableWidth, 22).fill();
-    doc.rect(margin, currentY, tableWidth, 22).lineWidth(0.5).strokeColor(PDF_THEME.colors.border).stroke();
-    doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy);
-    doc.text('#', margin + 4, currentY + 6, { width: colW.num });
-    doc.text('DESCRIPTION / PROCEDURE', margin + colW.num + 4, currentY + 6, { width: colW.desc });
-    doc.text('QTY', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
-    doc.text('RATE (₹)', margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
-    doc.text('AMOUNT (₹)', margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
+// Table Header
+doc.fillColor(PDF_THEME.colors.headerBg).rect(margin, currentY, tableWidth, 22).fill();
+doc.rect(margin, currentY, tableWidth, 22).lineWidth(0.5).strokeColor(PDF_THEME.colors.border).stroke();
+doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy);
+doc.text('#', margin + 4, currentY + 6, { width: colW.num });
+doc.text('DESCRIPTION / PROCEDURE', margin + colW.num + 4, currentY + 6, { width: colW.desc });
+doc.text('QTY', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+doc.text('RATE (₹)', margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+doc.text('AMOUNT (₹)', margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
 
+currentY += 22;
+let itemIndex = 1;
+
+// Consultation Line (if applicable)
+if (data.consultationFee > 0) {
+  doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
+  doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
+  doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
+  doc.font(PDF_THEME.fonts.bold).text('Consultation & Clinical Examination', margin + colW.num + 4, currentY + 6, { width: colW.desc });
+  doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+  doc.text(formatCurrency(data.consultationFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+  doc.font(PDF_THEME.fonts.bold).text(formatCurrency(data.consultationFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
+
+  doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+  currentY += 22;
+}
+
+// Treatments Lines
+let renderedTreatmentFeeTotal = 0;
+if (data.treatments && data.treatments.length > 0) {
+  for (const t of data.treatments) {
+    const hasSubBreakdowns = t.breakdown && t.breakdown.length > 0;
+    doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
+    doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
+    doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
+    const desc = t.notes ? `${t.name} (${t.notes})` : t.name;
+    doc.font(PDF_THEME.fonts.bold).text(desc, margin + colW.num + 4, currentY + 6, { width: colW.desc });
+    doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+    const fee = hasSubBreakdowns
+      ? t.breakdown!.reduce((acc, s) => acc + (s.amount || 0), 0)
+      : (t.fee || (data.treatmentFee / Math.max(data.treatments.length, 1)));
+    renderedTreatmentFeeTotal += fee;
+    doc.text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+    doc.font(PDF_THEME.fonts.bold).text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
+    doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
     currentY += 22;
-    let itemIndex = 1;
 
-    // Consultation Line (if applicable)
-    if (data.consultationFee > 0) {
-      doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
-      doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
-      doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
-      doc.font(PDF_THEME.fonts.bold).text('Consultation & Clinical Examination', margin + colW.num + 4, currentY + 6, { width: colW.desc });
-      doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
-      doc.text(formatCurrency(data.consultationFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
-      doc.font(PDF_THEME.fonts.bold).text(formatCurrency(data.consultationFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
-
-      doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
-      currentY += 22;
-    }
-
-    // Treatments Lines
-    let renderedTreatmentFeeTotal = 0;
-    if (data.treatments && data.treatments.length > 0) {
-      for (const t of data.treatments) {
-        const hasSubBreakdowns = t.breakdown && t.breakdown.length > 0;
-        doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
-        doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
-        doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
-        const desc = t.notes ? `${t.name} (${t.notes})` : t.name;
-        doc.font(PDF_THEME.fonts.bold).text(desc, margin + colW.num + 4, currentY + 6, { width: colW.desc });
-        doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
-        const fee = hasSubBreakdowns
-          ? t.breakdown!.reduce((acc, s) => acc + (s.amount || 0), 0)
-          : (t.fee || (data.treatmentFee / Math.max(data.treatments.length, 1)));
-        renderedTreatmentFeeTotal += fee;
-        doc.text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
-        doc.font(PDF_THEME.fonts.bold).text(formatCurrency(fee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
-        doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
-        currentY += 22;
-
-        if (hasSubBreakdowns) {
-          for (const sub of t.breakdown!) {
-            doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 20).fill();
-            doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted);
-            doc.text('↳', margin + colW.num + 4, currentY + 5, { width: 14 });
-            doc.font(PDF_THEME.fonts.regular).fillColor('#475569').text(sub.label, margin + colW.num + 18, currentY + 5, { width: colW.desc - 18 });
-            doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 5, { width: colW.qty, align: 'center' });
-            doc.text(formatCurrency(sub.amount).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 5, { width: colW.rate, align: 'right' });
-            doc.font(PDF_THEME.fonts.regular).text(formatCurrency(sub.amount).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 5, { width: colW.amount - 8, align: 'right' });
-            doc.moveTo(margin + 16, currentY + 20).lineTo(margin + tableWidth, currentY + 20).lineWidth(0.3).strokeColor('#e2e8f0').stroke();
-            currentY += 20;
-          }
-        }
-      }
-
-      // Check for any unallocated portion of treatmentFee so total always matches itemized sum
-      const remainingTreatmentFee = Math.round(((data.treatmentFee || 0) - renderedTreatmentFeeTotal) * 100) / 100;
-      if (remainingTreatmentFee > 0) {
-        doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
-        doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
-        doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
-        doc.font(PDF_THEME.fonts.bold).text('Additional Procedures & Treatment Charges', margin + colW.num + 4, currentY + 6, { width: colW.desc });
-        doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
-        doc.text(formatCurrency(remainingTreatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
-        doc.font(PDF_THEME.fonts.bold).text(formatCurrency(remainingTreatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
-        doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
-        currentY += 22;
-      }
-    } else if (data.treatmentFee && data.treatmentFee > 0) {
-      doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
-      doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
-      doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
-      doc.font(PDF_THEME.fonts.bold).text('Dental Procedures & Treatments', margin + colW.num + 4, currentY + 6, { width: colW.desc });
-      doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
-      doc.text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
-      doc.font(PDF_THEME.fonts.bold).text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
-      doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
-      currentY += 22;
-    }
-
-    // Medicine Lines
-    if (data.medicines && data.medicines.length > 0) {
-      for (const m of data.medicines) {
-        doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
-        doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
-        doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
-        doc.font(PDF_THEME.fonts.bold).text(m.name, margin + colW.num + 4, currentY + 6, { width: colW.desc });
-        doc.font(PDF_THEME.fonts.regular).text(String(m.quantity), margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
-        doc.text(formatCurrency(m.unitPrice).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
-        doc.font(PDF_THEME.fonts.bold).text(formatCurrency(m.total).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
-
-        doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
-        currentY += 22;
+    if (hasSubBreakdowns) {
+      for (const sub of t.breakdown!) {
+        doc.fillColor(PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 20).fill();
+        doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted);
+        doc.text('↳', margin + colW.num + 4, currentY + 5, { width: 14 });
+        doc.font(PDF_THEME.fonts.regular).fillColor('#475569').text(sub.label, margin + colW.num + 18, currentY + 5, { width: colW.desc - 18 });
+        doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 5, { width: colW.qty, align: 'center' });
+        doc.text(formatCurrency(sub.amount).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 5, { width: colW.rate, align: 'right' });
+        doc.font(PDF_THEME.fonts.regular).text(formatCurrency(sub.amount).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 5, { width: colW.amount - 8, align: 'right' });
+        doc.moveTo(margin + 16, currentY + 20).lineTo(margin + tableWidth, currentY + 20).lineWidth(0.3).strokeColor('#e2e8f0').stroke();
+        currentY += 20;
       }
     }
+  }
 
-    currentY += 12;
+  // Check for any unallocated portion of treatmentFee so total always matches itemized sum
+  const remainingTreatmentFee = Math.round(((data.treatmentFee || 0) - renderedTreatmentFeeTotal) * 100) / 100;
+  if (remainingTreatmentFee > 0) {
+    doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
+    doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
+    doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
+    doc.font(PDF_THEME.fonts.bold).text('Additional Procedures & Treatment Charges', margin + colW.num + 4, currentY + 6, { width: colW.desc });
+    doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+    doc.text(formatCurrency(remainingTreatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+    doc.font(PDF_THEME.fonts.bold).text(formatCurrency(remainingTreatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
+    doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+    currentY += 22;
+  }
+} else if (data.treatmentFee && data.treatmentFee > 0) {
+  doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
+  doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
+  doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
+  doc.font(PDF_THEME.fonts.bold).text('Dental Procedures & Treatments', margin + colW.num + 4, currentY + 6, { width: colW.desc });
+  doc.font(PDF_THEME.fonts.regular).text('1', margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+  doc.text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+  doc.font(PDF_THEME.fonts.bold).text(formatCurrency(data.treatmentFee).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
+  doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+  currentY += 22;
+}
 
-    // Financial Breakdown — Final totals with discount and standard round-off if applicable
-    const summaryItems: { label: string; amount: number; isBold?: boolean }[] = [];
-    if (data.subtotal !== undefined && (data.discount || (data.roundOff !== undefined && Math.abs(data.roundOff) > 0))) {
-      summaryItems.push({ label: 'Gross Total', amount: data.subtotal });
-    }
-    if (data.discount !== undefined && data.discount > 0) {
-      const discLabel = data.discountReason ? `Doctor Discount (${data.discountReason})` : 'Doctor Discount';
-      summaryItems.push({ label: discLabel, amount: -data.discount });
-    }
-    if (data.roundOff !== undefined && Math.abs(data.roundOff) > 0) {
-      summaryItems.push({ label: 'Round Off', amount: data.roundOff });
-    }
+// Medicine Lines
+if (data.medicines && data.medicines.length > 0) {
+  for (const m of data.medicines) {
+    doc.fillColor(itemIndex % 2 === 0 ? PDF_THEME.colors.bgLight : PDF_THEME.colors.bgWhite).rect(margin, currentY, tableWidth, 22).fill();
+    doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark);
+    doc.text(String(itemIndex++), margin + 4, currentY + 6, { width: colW.num });
+    doc.font(PDF_THEME.fonts.bold).text(m.name, margin + colW.num + 4, currentY + 6, { width: colW.desc });
+    doc.font(PDF_THEME.fonts.regular).text(String(m.quantity), margin + colW.num + colW.desc + 4, currentY + 6, { width: colW.qty, align: 'center' });
+    doc.text(formatCurrency(m.unitPrice).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + 4, currentY + 6, { width: colW.rate, align: 'right' });
+    doc.font(PDF_THEME.fonts.bold).text(formatCurrency(m.total).replace('₹', ''), margin + colW.num + colW.desc + colW.qty + colW.rate + 4, currentY + 6, { width: colW.amount - 8, align: 'right' });
 
-    const financialSummary = {
-      items: summaryItems,
-      totalAmount: data.totalAmount,
-      amountPaid: data.amountPaid,
-      amountDue: data.amountDue,
-      status: data.status
-    };
+    doc.moveTo(margin, currentY + 22).lineTo(margin + tableWidth, currentY + 22).lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+    currentY += 22;
+  }
+}
 
-    currentY = renderFinancialSummary(doc, financialSummary, currentY, margin);
-    currentY += 16;
+currentY += 12;
 
-    // Doctor Signature
-    renderSignatureBlock(
-      doc,
-      {
-        name: docName,
-        title: 'Dental Surgeon',
-        regNo: docRegNo,
-        clinicName: branding.name,
-        phone: branding.phone,
-        email: branding.email
-      },
-      currentY,
-      margin
-    );
+// Financial Breakdown — Final totals with discount and standard round-off if applicable
+const summaryItems: { label: string; amount: number; isBold?: boolean }[] = [];
+if (data.subtotal !== undefined && (data.discount || (data.roundOff !== undefined && Math.abs(data.roundOff) > 0))) {
+  summaryItems.push({ label: 'Gross Total', amount: data.subtotal });
+}
+if (data.discount !== undefined && data.discount > 0) {
+  const discLabel = data.discountReason ? `Doctor Discount (${data.discountReason})` : 'Doctor Discount';
+  summaryItems.push({ label: discLabel, amount: -data.discount });
+}
+if (data.roundOff !== undefined && Math.abs(data.roundOff) > 0) {
+  summaryItems.push({ label: 'Round Off', amount: data.roundOff });
+}
 
-    // Finalize two-pass footers
-    finalizeDocumentWithFooters(doc, branding, { margin });
+const financialSummary = {
+  items: summaryItems,
+  totalAmount: data.totalAmount,
+  amountPaid: data.amountPaid,
+  amountDue: data.amountDue,
+  status: data.status
+};
 
-    doc.end();
+currentY = renderFinancialSummary(doc, financialSummary, currentY, margin);
+currentY += 16;
+
+// Doctor Signature (Head Doctor only below signature)
+renderSignatureBlock(
+  doc,
+  getHeadDoctorSignatory(branding, data.headDoctor),
+  currentY,
+  margin
+);
+
+// Finalize two-pass footers
+finalizeDocumentWithFooters(doc, branding, { margin });
+
+doc.end();
   });
 };
 
@@ -1075,83 +1057,74 @@ export const generateReimbursementPDF = (data: ReimbursementPDFData): Promise<Bu
 
     const docName = data.doctorName && data.doctorName !== 'Doctor' && data.doctorName !== 'N/A'
       ? cleanDoctorName(data.doctorName)
-      : 'Dr. N MOHAMED RAFI B D S';
-    const docRegNo = data.doctorRegNo || '1305';
+      : HEAD_DOCTOR_DEFAULTS.name;
 
-    const metaItems = [
-      { label: 'Doc Number :', value: data.documentNumber || '—' },
-      { label: 'Claim Date :', value: formatHumanDate(data.documentDate) },
-      { label: 'Treating Doctor :', value: docName },
-      { label: 'Doctor Reg. No :', value: docRegNo }
-    ];
+const metaItems = [
+  { label: 'Doc Number :', value: data.documentNumber || '—' },
+  { label: 'Claim Date :', value: formatHumanDate(data.documentDate) },
+      { label: 'Treating Doctor :', value: docName }
+];
 
-    currentY = renderUnifiedInfoCard(doc, {
-      leftItems: patientItems,
-      rightItems: metaItems,
-      y: currentY,
-      margin
-    });
-    currentY += 18;
+currentY = renderUnifiedInfoCard(doc, {
+  leftItems: patientItems,
+  rightItems: metaItems,
+  y: currentY,
+  margin
+});
+currentY += 18;
 
-    // Treatment & Amount Summary Box
-    if (data.treatmentDescription || (data.amount !== null && data.amount !== undefined)) {
-      const boxW = doc.page.width - margin * 2;
-      const boxH = 48;
-      doc.fillColor(PDF_THEME.colors.bgLight).rect(margin, currentY, boxW, boxH).fill();
-      doc.rect(margin, currentY, boxW, boxH).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
+// Treatment & Amount Summary Box
+if (data.treatmentDescription || (data.amount !== null && data.amount !== undefined)) {
+  const boxW = doc.page.width - margin * 2;
+  const boxH = 48;
+  doc.fillColor(PDF_THEME.colors.bgLight).rect(margin, currentY, boxW, boxH).fill();
+  doc.rect(margin, currentY, boxW, boxH).lineWidth(0.5).strokeColor(PDF_THEME.colors.borderLight).stroke();
 
-      if (data.treatmentDescription) {
-        doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy)
-          .text('PROCEDURES / TREATMENT UNDERTAKEN:', margin + 12, currentY + 8);
-        doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textDark)
-          .text(data.treatmentDescription, margin + 12, currentY + 22, { width: boxW - 160 });
-      }
+  if (data.treatmentDescription) {
+    doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy)
+      .text('PROCEDURES / TREATMENT UNDERTAKEN:', margin + 12, currentY + 8);
+    doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textDark)
+      .text(data.treatmentDescription, margin + 12, currentY + 22, { width: boxW - 160 });
+  }
 
-      if (data.amount !== null && data.amount !== undefined) {
-        doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy)
-          .text('TOTAL CLAIM AMOUNT', margin + boxW - 130, currentY + 8, { width: 120, align: 'right' });
-        doc.font(PDF_THEME.fonts.bold).fontSize(13.5).fillColor(PDF_THEME.colors.statusPaid)
-          .text(formatCurrency(data.amount), margin + boxW - 130, currentY + 22, { width: 120, align: 'right' });
-      }
+  if (data.amount !== null && data.amount !== undefined) {
+    doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy)
+      .text('TOTAL CLAIM AMOUNT', margin + boxW - 130, currentY + 8, { width: 120, align: 'right' });
+    doc.font(PDF_THEME.fonts.bold).fontSize(13.5).fillColor(PDF_THEME.colors.statusPaid)
+      .text(formatCurrency(data.amount), margin + boxW - 130, currentY + 22, { width: 120, align: 'right' });
+  }
 
-      currentY += boxH + 18;
-    }
+  currentY += boxH + 18;
+}
 
-    // Salutation (under the procedure/treatment card)
-    doc.font(PDF_THEME.fonts.bold).fontSize(10.5).fillColor(PDF_THEME.colors.primaryNavy)
-      .text('TO WHOMSOEVER IT MAY CONCERN', margin, currentY);
-    currentY += 16;
+// Salutation (under the procedure/treatment card)
+doc.font(PDF_THEME.fonts.bold).fontSize(10.5).fillColor(PDF_THEME.colors.primaryNavy)
+  .text('TO WHOMSOEVER IT MAY CONCERN', margin, currentY);
+currentY += 16;
 
-    // Letter Content Paragraphs
-    doc.font(PDF_THEME.fonts.regular).fontSize(9.5).fillColor(PDF_THEME.colors.textDark);
-    const paragraphs = data.content.split('\n').map(p => p.trim()).filter(Boolean);
-    for (const p of paragraphs) {
-      doc.text(p, margin, currentY, { width: doc.page.width - margin * 2, lineGap: 4.5 });
-      currentY = doc.y + 8;
-    }
+// Letter Content Paragraphs
+doc.font(PDF_THEME.fonts.regular).fontSize(9.5).fillColor(PDF_THEME.colors.textDark);
+const paragraphs = data.content.split('\n').map(p => p.trim()).filter(Boolean);
+for (const p of paragraphs) {
+  doc.text(p, margin, currentY, { width: doc.page.width - margin * 2, lineGap: 4.5 });
+  currentY = doc.y + 8;
+}
 
-    // Signature Block anchored nicely towards the bottom
-    renderSignatureBlock(
-      doc,
-      {
-        name: docName,
-        title: 'Dental Surgeon',
-        clinicName: branding.name,
-        phone: branding.phone,
-        email: branding.email,
-        regNo: docRegNo
-      },
-      currentY + 20,
-      margin,
-      { alignBottom: true }
-    );
+// Signature Block anchored nicely towards the bottom (Head Doctor only below signature)
+renderSignatureBlock(
+  doc,
+  getHeadDoctorSignatory(branding, data.headDoctor),
+  currentY + 20,
+  margin,
+  { alignBottom: true }
+);
 
-    finalizeDocumentWithFooters(doc, branding, {
-      margin,
-      disclaimer: 'This certificate is officially issued for the purpose of medical reimbursement claims.'
-    });
+finalizeDocumentWithFooters(doc, branding, {
+  margin,
+  disclaimer: 'This certificate is officially issued for the purpose of medical reimbursement claims.'
+});
 
-    doc.end();
+doc.end();
   });
 };
 

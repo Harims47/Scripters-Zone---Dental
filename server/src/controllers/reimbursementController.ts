@@ -3,6 +3,7 @@ import { prisma } from '../db';
 import { reimbursementBodySchema } from '../schemas/reimbursementSchema';
 import { generateReimbursementPDF } from '../services/documentService';
 import { getClinicBranding } from '../services/pdf/clinicBranding';
+import { resolveHeadDoctorDetails } from '../utils/headDoctorHelper';
 
 /**
  * Concurrency-safe helper to generate sequential document number: RMB-YYYY-XXXXXX
@@ -244,6 +245,7 @@ export const downloadReimbursementPDF = async (req: Request, res: Response, next
       }
     }
 
+    const headDoctor = await resolveHeadDoctorDetails();
     const pdfBuffer = await generateReimbursementPDF({
       documentNumber: doc.documentNumber,
       documentDate: doc.documentDate,
@@ -256,7 +258,7 @@ export const downloadReimbursementPDF = async (req: Request, res: Response, next
       patientGender: doc.patientGenderSnapshot,
       patientPhone: doc.patientPhoneSnapshot,
       doctorName: doc.doctorNameSnapshot || 'Dr. N MOHAMED RAFI B D S',
-      doctorRegNo: doc.doctorRegNoSnapshot || '1305',
+      headDoctor,
       clinicName: doc.clinicNameSnapshot,
       clinicAddress: doc.clinicAddressSnapshot,
       clinicPhone: doc.clinicPhoneSnapshot

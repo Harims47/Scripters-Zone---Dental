@@ -2576,7 +2576,7 @@ export function DoctorWorkspacePage() {
                 </div>
                 <div className="text-right flex flex-col items-end">
                   <div className="text-[10px] text-slate-400 font-medium uppercase tracking-wider mb-0.5">Doctor Digital Signature</div>
-                  <img src="/signature.jpg" alt="Doctor Signature" className="h-8 w-auto object-contain" />
+                  <img src="/bria-rmbg3-cutout.png" alt="Doctor Signature" className="h-14 w-auto object-contain" />
                 </div>
               </div>
             </div>

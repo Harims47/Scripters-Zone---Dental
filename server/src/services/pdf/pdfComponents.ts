@@ -624,6 +624,36 @@ export const renderFinancialSummary = (
 };
 
 /**
+ * Renders the digital signature PNG right-aligned immediately above `lineY`,
+ * preserving natural aspect ratio cleanly without distortion.
+ */
+export const renderSignatureImage = (
+  doc: any,
+  rightEdgeX: number,
+  lineY: number,
+  maxW: number = 150,
+  maxH: number = 42
+): boolean => {
+  const sigPath = resolveSignaturePath();
+  if (!sigPath || !fs.existsSync(sigPath)) {
+    return false;
+  }
+  try {
+    const sigX = rightEdgeX - maxW;
+    const sigY = lineY - maxH - 2;
+    doc.image(sigPath, sigX, sigY, {
+      fit: [maxW, maxH],
+      align: 'right',
+      valign: 'bottom'
+    });
+    return true;
+  } catch (sigErr) {
+    console.error('Failed to render digital signature image on PDF:', sigErr);
+    return false;
+  }
+};
+
+/**
  * Renders doctor signature block only when doctor information is legitimately available.
  * Never invents registration numbers, degrees, or fake seals.
  */
@@ -638,10 +668,10 @@ export const renderSignatureBlock = (
     return y || doc.y;
   }
 
-  const blockH = 115;
+  const blockH = 128;
   let startY = y !== undefined ? y : doc.y;
   if (options?.alignBottom) {
-    startY = Math.max(startY, doc.page.height - 165);
+    startY = Math.max(startY, doc.page.height - 178);
   }
 
   // If startY + blockH would collide with the footer
@@ -657,21 +687,10 @@ export const renderSignatureBlock = (
     .text('Authorized Signatory', blockX, startY, { width: blockW, align: 'right' });
 
   // Signature line
-  const lineY = startY + 36;
+  const lineY = startY + 52;
 
   // Digital Signature Image (placed right above the line)
-  const sigPath = resolveSignaturePath();
-  if (sigPath && fs.existsSync(sigPath)) {
-    try {
-      const sigW = 105;
-      const sigH = 21;
-      const sigX = blockX + blockW - sigW;
-      const sigY = lineY - sigH - 2;
-      doc.image(sigPath, sigX, sigY, { width: sigW, height: sigH });
-    } catch (sigErr) {
-      console.error('Failed to render digital signature image on PDF:', sigErr);
-    }
-  }
+  renderSignatureImage(doc, blockX + blockW, lineY, 150, 42);
 
   doc.moveTo(blockX, lineY)
     .lineTo(blockX + blockW, lineY)

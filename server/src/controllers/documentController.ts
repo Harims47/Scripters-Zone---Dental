@@ -8,6 +8,7 @@ import {
   generatePurchaseOrderPDF
 } from '../services/documentService';
 import { getClinicBranding } from '../services/pdf/clinicBranding';
+import { resolveHeadDoctorDetails } from '../utils/headDoctorHelper';
 import { JWT_SECRET } from '../config/authConfig';
 import { deriveInvoicePaymentLabel } from '../utils/paymentStatusHelper';
 
@@ -47,9 +48,10 @@ export async function buildPrescriptionPDFBuffer(visitId: string): Promise<{ pdf
     throw new Error('Prescription not found for this visit.');
   }
 
-  const staff = visit.doctorId ? await prisma.staff.findUnique({
-    where: { id: visit.doctorId }
-  }) : null;
+  const [staff, headDoctor] = await Promise.all([
+    visit.doctorId ? prisma.staff.findUnique({ where: { id: visit.doctorId } }) : Promise.resolve(null),
+    resolveHeadDoctorDetails()
+  ]);
 
   const branding = getClinicBranding();
 
@@ -65,7 +67,7 @@ export async function buildPrescriptionPDFBuffer(visitId: string): Promise<{ pdf
     notes: visit.prescription.notes || visit.consultation?.clinicalNotes || undefined,
     visitDate: visit.createdAt ? new Date(visit.createdAt).toISOString() : new Date().toISOString(),
     doctorName: staff ? staff.name : 'Dr. N MOHAMED RAFI B D S',
-    doctorRegNo: (staff as any)?.permissions?.regNo || '1305',
+    headDoctor,
     items: visit.prescription.items.map((item: any) => ({
       medicineName: item.medicine?.name || 'Medicine',
       form: item.medicine?.form || undefined,
@@ -90,9 +92,9 @@ function extractTreatmentBreakdowns(items: any[]): any[] {
   return (items || []).map((item: any) => {
     const teethStr = item.toothNumbers ? ` (#${item.toothNumbers})` : (item.toothNumber ? ` (#${item.toothNumber})` : '');
     const baseName = `${item.catalogItem?.name || 'Dental Procedure'}${teethStr}`;
-    
+
     const breakdowns: Array<{ label: string; amount: number }> = [];
-    
+
     // Parse [Breakdown: X-Ray: ₹200, RCT: ₹1500, Crown: ₹800, Scan: ₹0]
     if (item.notes) {
       const bdMatch = item.notes.match(/\[Breakdown:\s*X-Ray:\s*₹?(\d*),\s*RCT:\s*₹?(\d*),\s*Crown:\s*₹?(\d*),\s*Scan:\s*₹?(\d*)\]/i);
@@ -324,6 +326,7 @@ export async function buildReceiptPDFBuffer(
 
   const rawTreatmentItems = resolveVisitTreatmentItems(visit);
 
+  const headDoctor = await resolveHeadDoctorDetails();
   const receiptData = {
     clinicName: branding.name,
     clinicAddress: branding.address,
@@ -352,7 +355,7 @@ export async function buildReceiptPDFBuffer(
     receiptNo,
     receivedBy,
     doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
-    doctorRegNo: '1305',
+    headDoctor,
     treatments: isAudit ? undefined : extractTreatmentBreakdowns(rawTreatmentItems),
     isAudit,
   };
@@ -474,7 +477,7 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
   const status = deriveInvoicePaymentLabel(amountDue, paidTotal, totalAmount);
   const invoiceNumber = `INV-${visit.id.substring(0, 8).toUpperCase()}`;
 
-  const branding = getClinicBranding();
+  const [branding, headDoctor] = [getClinicBranding(), await resolveHeadDoctorDetails()];
 
   const pdfBuffer = await generateInvoicePDF({
     clinicName: branding.name,
@@ -487,7 +490,7 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
     patientGender: visit.patient?.gender || undefined,
     patientPhone: visit.patient.phone,
     doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
-    doctorRegNo: '1305',
+    headDoctor,
     consultationFee,
     treatmentFee,
     medicineCost,

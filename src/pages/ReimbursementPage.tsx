@@ -879,7 +879,7 @@ export function ReimbursementPage() {
                 <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
                   <div className="text-[11px] font-semibold text-slate-400 uppercase">Issued By</div>
                   <div className="text-xs font-bold text-slate-800 mt-1">{viewingDoc.doctorNameSnapshot || 'Dr. N MOHAMED RAFI B D S'}</div>
-                  <div className="text-[11px] text-slate-500 font-medium">Dental Surgeon • Reg. No: {viewingDoc.doctorRegNoSnapshot || '1305'}</div>
+                  <div className="text-[11px] text-slate-500 font-medium">Dental Surgeon</div>
                 </div>
               </div>
 
@@ -923,15 +923,15 @@ export function ReimbursementPage() {
                 </div>
               </div>
 
-              {/* Doctor Digital Sign-Off */}
+              {/* Doctor Digital Sign-Off (Head Doctor details only) */}
               <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-center justify-between">
                 <div>
-                  <div className="text-xs font-bold text-slate-800">{viewingDoc.doctorNameSnapshot || 'Dr. N MOHAMED RAFI B D S'}</div>
-                  <div className="text-[11px] text-slate-500 font-medium">Dental Surgeon • Reg. No: {viewingDoc.doctorRegNoSnapshot || '1305'}</div>
+                  <div className="text-xs font-bold text-slate-800">Dr. N MOHAMED RAFI B D S</div>
+                  <div className="text-[11px] text-slate-500 font-medium">Dental Surgeon • Reg. No: 1305</div>
                 </div>
                 <div className="text-right flex flex-col items-end">
                   <div className="text-[10px] text-slate-400 font-medium uppercase tracking-wider mb-0.5">Authorized Signatory</div>
-                  <img src="/signature.jpg" alt="Doctor Signature" className="h-8 w-auto object-contain" />
+                  <img src="/bria-rmbg3-cutout.png" alt="Doctor Signature" className="h-14 w-auto object-contain" />
                 </div>
               </div>
 
