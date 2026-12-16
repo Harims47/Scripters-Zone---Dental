@@ -498,6 +498,11 @@ export function syncDatabaseSchema(): Promise<void> {
         \`userId\` VARCHAR(191) NULL,
         \`username\` VARCHAR(191) NULL,
         \`userRole\` VARCHAR(191) NULL,
+        \`ipAddress\` VARCHAR(191) NULL,
+        \`country\` VARCHAR(191) NULL,
+        \`city\` VARCHAR(191) NULL,
+        \`isp\` VARCHAR(191) NULL,
+        \`userAgent\` VARCHAR(512) NULL,
         \`errorMessage\` TEXT NOT NULL,
         \`stackTrace\` TEXT NULL,
         \`requestSummary\` TEXT NULL,
@@ -509,6 +514,8 @@ export function syncDatabaseSchema(): Promise<void> {
         INDEX \`SystemErrorLog_resolved_idx\`(\`resolved\`),
         INDEX \`SystemErrorLog_errorCode_idx\`(\`errorCode\`),
         INDEX \`SystemErrorLog_tableName_idx\`(\`tableName\`),
+        INDEX \`SystemErrorLog_ipAddress_idx\`(\`ipAddress\`),
+        INDEX \`SystemErrorLog_country_idx\`(\`country\`),
         PRIMARY KEY (\`id\`)
       ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
       'SystemErrorLog table'
@@ -516,6 +523,11 @@ export function syncDatabaseSchema(): Promise<void> {
     await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `tableName` VARCHAR(191) NULL', 'SystemErrorLog.tableName');
     await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `operation` VARCHAR(191) NULL', 'SystemErrorLog.operation');
     await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `dbErrorCode` VARCHAR(191) NULL', 'SystemErrorLog.dbErrorCode');
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `ipAddress` VARCHAR(191) NULL', 'SystemErrorLog.ipAddress');
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `country` VARCHAR(191) NULL', 'SystemErrorLog.country');
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `city` VARCHAR(191) NULL', 'SystemErrorLog.city');
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `isp` VARCHAR(191) NULL', 'SystemErrorLog.isp');
+    await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `userAgent` VARCHAR(512) NULL', 'SystemErrorLog.userAgent');
 
     // 7b. Optional StoredFile table only created when MySQL BLOB backup is explicitly enabled
     if (process.env.ENABLE_DB_FILE_BACKUP === 'true') {

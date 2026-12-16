@@ -11,6 +11,7 @@ import {
   Trash2,
   Eye,
   Check,
+  CheckCheck,
   RotateCcw,
   BellRing,
   FlaskConical,
@@ -69,6 +70,11 @@ interface SystemErrorItem {
   userId: string | null;
   username: string | null;
   userRole: string | null;
+  ipAddress: string | null;
+  country: string | null;
+  city: string | null;
+  isp: string | null;
+  userAgent: string | null;
   errorMessage: string;
   stackTrace: string | null;
   requestSummary: string | null;
@@ -102,6 +108,8 @@ export function SystemMonitorPanel() {
 
   const [selectedError, setSelectedError] = useState<SystemErrorItem | null>(null);
   const [resolvingErrorId, setResolvingErrorId] = useState<string | null>(null);
+  const [resolveAllModalOpen, setResolveAllModalOpen] = useState(false);
+  const [resolvingAll, setResolvingAll] = useState(false);
   const [clearingResolved, setClearingResolved] = useState(false);
   const [triggeringTest, setTriggeringTest] = useState(false);
 
@@ -155,6 +163,25 @@ export function SystemMonitorPanel() {
       toast.error(err?.message || 'Failed to update log status');
     } finally {
       setResolvingErrorId(null);
+    }
+  };
+
+  const handleResolveAll = async () => {
+    try {
+      setResolvingAll(true);
+      const res = await api.patch<{ resolved: number }>('/api/monitoring/errors/resolve-all', {
+        severity: severityFilter,
+        source: sourceFilter,
+        search: search.trim() || undefined,
+      });
+      toast.success(`Marked ${res.resolved || 0} unresolved log(s) as resolved`);
+      setResolveAllModalOpen(false);
+      setPage(1);
+      await loadData(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to resolve all logs');
+    } finally {
+      setResolvingAll(false);
     }
   };
 
@@ -248,6 +275,17 @@ export function SystemMonitorPanel() {
           >
             <FlaskConical className="w-3.5 h-3.5 text-indigo-600" />
             Test Log
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setResolveAllModalOpen(true)}
+            disabled={resolvingAll || (overview?.counts.unresolvedErrors ?? 0) === 0}
+            className="text-xs border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100/70 gap-1.5"
+          >
+            <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
+            Resolve All
           </Button>
           <Button
             type="button"
@@ -365,7 +403,7 @@ export function SystemMonitorPanel() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search ERR code, route, user, or message..."
+              placeholder="Search ERR code, route, user, IP, country, or message..."
               className="pl-9 h-9 text-xs bg-white border-slate-200"
             />
           </div>
@@ -493,6 +531,11 @@ export function SystemMonitorPanel() {
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div className="font-medium text-slate-800">{item.username || 'Anonymous'}</div>
                         <div className="text-[10px] text-slate-400">{item.userRole || '—'}</div>
+                        {(item.ipAddress || item.country) && (
+                          <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate max-w-[170px]" title={[item.ipAddress, item.city, item.country].filter(Boolean).join(' • ')}>
+                            {[item.ipAddress, item.country].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3 max-w-[280px]">
                         <div className="text-slate-700 line-clamp-2" title={item.errorMessage}>
@@ -640,7 +683,32 @@ export function SystemMonitorPanel() {
                   <span className="text-slate-400 font-semibold block">Source</span>
                   <span className="font-mono font-medium text-slate-900">{selectedError.source}</span>
                 </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Client IP</span>
+                  <span className="font-mono font-medium text-slate-900">{selectedError.ipAddress || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Country / City</span>
+                  <span className="font-medium text-slate-900">
+                    {[selectedError.city, selectedError.country].filter(Boolean).join(', ') || '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">ISP / Network</span>
+                  <span className="font-medium text-slate-900 break-words">{selectedError.isp || '—'}</span>
+                </div>
               </div>
+
+              {selectedError.userAgent && (
+                <div>
+                  <span className="text-[11px] font-bold uppercase text-slate-500 block mb-1">
+                    Device / User-Agent
+                  </span>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700 break-all">
+                    {selectedError.userAgent}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <span className="text-[11px] font-bold uppercase text-slate-500 block mb-1">
@@ -689,6 +757,37 @@ export function SystemMonitorPanel() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm Resolve All Modal */}
+      <Dialog open={resolveAllModalOpen} onOpenChange={(open) => !resolvingAll && setResolveAllModalOpen(open)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <CheckCheck className="w-5 h-5 text-emerald-600" />
+              Resolve All Unresolved Logs?
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed pt-1">
+              {severityFilter !== 'ALL' || sourceFilter !== 'ALL' || search.trim()
+                ? 'This will mark all unresolved error logs matching your current filters as resolved.'
+                : `This will mark all ${overview?.counts.unresolvedErrors ?? totalCount} unresolved error log(s) as resolved. You can still inspect them under "Resolved Only" or remove them later using "Clear Resolved".`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" onClick={() => setResolveAllModalOpen(false)} disabled={resolvingAll}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              loading={resolvingAll}
+              loadingText="Resolving All..."
+              onClick={handleResolveAll}
+            >
+              Confirm Resolve All
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

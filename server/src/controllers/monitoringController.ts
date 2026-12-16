@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma, probeDatabaseConnectivity, dbConfig } from '../db';
 import { JWT_SECRET } from '../config/authConfig';
-import { recordSystemError, generateErrorCode } from '../services/monitoringService';
+import { recordSystemError, generateErrorCode, extractClientContext } from '../services/monitoringService';
 import {
   listDatabaseTables,
   previewDatabaseTable,
@@ -46,6 +46,7 @@ export const reportClientError = async (req: Request, res: Response) => {
       }
     }
 
+    const clientCtx = extractClientContext(req);
     const combinedStack = [stackTrace, componentStack].filter(Boolean).join('\n\n--- Component Stack ---\n');
     const errorCode = await recordSystemError({
       source: 'FRONTEND',
@@ -56,6 +57,9 @@ export const reportClientError = async (req: Request, res: Response) => {
       userId,
       username,
       userRole,
+      ipAddress: clientCtx.ipAddress,
+      proxyCountry: clientCtx.proxyCountry,
+      userAgent: clientCtx.userAgent,
       errorMessage,
       stackTrace: combinedStack || null,
     });
@@ -118,51 +122,67 @@ export const getMonitoringOverview = async (req: Request, res: Response, next: N
   }
 };
 
+function buildSystemErrorWhere(params: {
+  severity?: unknown;
+  source?: unknown;
+  status?: unknown;
+  search?: unknown;
+  date?: unknown;
+}): Record<string, any> {
+  const severity = String(params.severity || 'ALL').toUpperCase();
+  const source = String(params.source || 'ALL').toUpperCase();
+  const status = String(params.status || 'unresolved').toLowerCase();
+  const search = String(params.search || '').trim();
+  const date = String(params.date || '').trim();
+
+  const where: any = {};
+
+  if (severity !== 'ALL') {
+    where.severity = severity;
+  }
+  if (source !== 'ALL') {
+    where.source = source;
+  }
+  if (status === 'unresolved') {
+    where.resolved = false;
+  } else if (status === 'resolved') {
+    where.resolved = true;
+  }
+  if (date) {
+    const start = new Date(`${date}T00:00:00.000Z`);
+    const end = new Date(`${date}T23:59:59.999Z`);
+    if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+      // Widen slightly around local TZ boundaries
+      where.createdAt = {
+        gte: new Date(start.getTime() - 12 * 3600 * 1000),
+        lte: new Date(end.getTime() + 12 * 3600 * 1000),
+      };
+    }
+  }
+  if (search) {
+    where.OR = [
+      { errorCode: { contains: search } },
+      { path: { contains: search } },
+      { tableName: { contains: search } },
+      { operation: { contains: search } },
+      { dbErrorCode: { contains: search } },
+      { errorMessage: { contains: search } },
+      { username: { contains: search } },
+      { ipAddress: { contains: search } },
+      { country: { contains: search } },
+      { city: { contains: search } },
+      { isp: { contains: search } },
+    ];
+  }
+
+  return where;
+}
+
 export const getSystemErrors = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(100, Math.max(5, parseInt(String(req.query.limit || '20'), 10) || 20));
-    const severity = String(req.query.severity || 'ALL').toUpperCase();
-    const source = String(req.query.source || 'ALL').toUpperCase();
-    const status = String(req.query.status || 'unresolved').toLowerCase();
-    const search = String(req.query.search || '').trim();
-    const date = String(req.query.date || '').trim();
-
-    const where: any = {};
-
-    if (severity !== 'ALL') {
-      where.severity = severity;
-    }
-    if (source !== 'ALL') {
-      where.source = source;
-    }
-    if (status === 'unresolved') {
-      where.resolved = false;
-    } else if (status === 'resolved') {
-      where.resolved = true;
-    }
-    if (date) {
-      const start = new Date(`${date}T00:00:00.000Z`);
-      const end = new Date(`${date}T23:59:59.999Z`);
-      if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
-        // Widen slightly around local TZ boundaries
-        where.createdAt = {
-          gte: new Date(start.getTime() - 12 * 3600 * 1000),
-          lte: new Date(end.getTime() + 12 * 3600 * 1000),
-        };
-      }
-    }
-    if (search) {
-      where.OR = [
-        { errorCode: { contains: search } },
-        { path: { contains: search } },
-        { tableName: { contains: search } },
-        { operation: { contains: search } },
-        { dbErrorCode: { contains: search } },
-        { errorMessage: { contains: search } },
-        { username: { contains: search } },
-      ];
-    }
+    const where = buildSystemErrorWhere(req.query);
 
     const [total, items] = await Promise.all([
       prisma.systemErrorLog.count({ where }),
@@ -211,6 +231,27 @@ export const toggleResolveError = async (req: Request, res: Response, next: Next
   }
 };
 
+export const resolveAllErrors = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const filterInput = {
+      ...(req.query || {}),
+      ...(req.body && typeof req.body === 'object' ? req.body : {}),
+      status: 'unresolved',
+    };
+    const where = buildSystemErrorWhere(filterInput);
+    const result = await prisma.systemErrorLog.updateMany({
+      where,
+      data: {
+        resolved: true,
+        resolvedAt: new Date(),
+      },
+    });
+    return res.json({ success: true, resolved: result.count });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const clearResolvedErrors = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const result = await prisma.systemErrorLog.deleteMany({
@@ -225,6 +266,7 @@ export const clearResolvedErrors = async (req: Request, res: Response, next: Nex
 export const triggerTestError = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const user = (req as any).user;
+    const clientCtx = extractClientContext(req);
     const errorCode = await recordSystemError({
       errorCode: generateErrorCode(),
       source: 'BACKEND',
@@ -235,6 +277,9 @@ export const triggerTestError = async (req: Request, res: Response, next: NextFu
       userId: user?.id || null,
       username: user?.staff?.name || user?.username || 'Head Doctor',
       userRole: user?.role || 'Head Doctor',
+      ipAddress: clientCtx.ipAddress,
+      proxyCountry: clientCtx.proxyCountry,
+      userAgent: clientCtx.userAgent,
       errorMessage: 'Manual diagnostic test log triggered from System Monitor.',
       stackTrace: new Error('Diagnostic verification test trace').stack || null,
       requestSummary: JSON.stringify({ trigger: 'manual_verification' }),

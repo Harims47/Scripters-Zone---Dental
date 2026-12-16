@@ -735,6 +735,11 @@ model SystemErrorLog {
   userId         String?
   username       String?
   userRole       String?
+  ipAddress      String?
+  country        String?
+  city           String?
+  isp            String?
+  userAgent      String?
   errorMessage   String    @db.Text
   stackTrace     String?   @db.Text
   requestSummary String?   @db.Text
@@ -747,6 +752,8 @@ model SystemErrorLog {
   @@index([resolved])
   @@index([errorCode])
   @@index([tableName])
+  @@index([ipAddress])
+  @@index([country])
 }
 
 

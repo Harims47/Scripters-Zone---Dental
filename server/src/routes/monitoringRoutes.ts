@@ -4,6 +4,7 @@ import {
   getMonitoringOverview,
   getSystemErrors,
   toggleResolveError,
+  resolveAllErrors,
   clearResolvedErrors,
   triggerTestError,
   getDbTables,
@@ -22,6 +23,7 @@ router.post('/client-error', reportClientError);
 // Strictly Head Doctor only monitoring endpoints
 router.get('/overview', requireAuth, requireRole('Head Doctor'), getMonitoringOverview);
 router.get('/errors', requireAuth, requireRole('Head Doctor'), getSystemErrors);
+router.patch('/errors/resolve-all', requireAuth, requireRole('Head Doctor'), resolveAllErrors);
 router.patch('/errors/:id/resolve', requireAuth, requireRole('Head Doctor'), toggleResolveError);
 router.delete('/errors/resolved', requireAuth, requireRole('Head Doctor'), clearResolvedErrors);
 router.post('/test-error', requireAuth, requireRole('Head Doctor'), triggerTestError);
