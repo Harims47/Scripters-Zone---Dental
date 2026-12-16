@@ -14,11 +14,12 @@ import {
   downloadDbBackup,
 } from '../controllers/monitoringController';
 import { requireAuth, requireRole } from '../middleware/authMiddleware';
+import { clientErrorLimiter } from '../middleware/rateLimiters';
 
 const router = Router();
 
 // Frontend crash/unhandled error reporter
-router.post('/client-error', reportClientError);
+router.post('/client-error', clientErrorLimiter, reportClientError);
 
 // Strictly Head Doctor only monitoring endpoints
 router.get('/overview', requireAuth, requireRole('Head Doctor'), getMonitoringOverview);

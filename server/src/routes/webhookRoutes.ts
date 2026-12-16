@@ -4,8 +4,11 @@ import {
   handleMsg91Webhook,
   handleBrevoWebhook,
 } from '../controllers/webhookController';
+import { webhookLimiter } from '../middleware/rateLimiters';
 
 const router = express.Router();
+
+router.use(webhookLimiter);
 
 // Webhooks are publicly reachable callback endpoints verified by signatures or headers
 router.post('/aisensy', handleAiSensyWebhook);

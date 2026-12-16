@@ -315,8 +315,9 @@ function shouldSkipCapture(req: Request, statusCode: number): boolean {
   const path = req.originalUrl || req.path || '';
   if (path.startsWith('/api/monitoring')) return true;
   if (statusCode === 401 && path.startsWith('/api/auth/me')) return true;
-  // Ignore unauthenticated 404 scanner/bot probes (e.g. /api/mcp, /v1/mcp, wp-login)
+  // Ignore unauthenticated 404 scanner/bot probes and 429 rate-limit blocks so floods don't fill SystemErrorLog
   if (statusCode === 404 && !(req as any).user) return true;
+  if (statusCode === 429) return true;
   if (statusCode < 400) return true;
   return false;
 }

@@ -8,13 +8,14 @@ import {
   getPublicDocumentPDF,
 } from '../controllers/documentController';
 import { requireAuth, requireRole } from '../middleware/authMiddleware';
+import { publicDocumentLimiter } from '../middleware/rateLimiters';
 
 const router = express.Router();
 
 // ==============================================================================
 // 1. PUBLIC DOCUMENT ACCESS (Cryptographically signed token required)
 // ==============================================================================
-router.get('/public/:type/:visitId', getPublicDocumentPDF);
+router.get('/public/:type/:visitId', publicDocumentLimiter, getPublicDocumentPDF);
 
 // ==============================================================================
 // 2. PROTECTED CLINIC STAFF ROUTES (Require authentication & role verification)

@@ -53,6 +53,7 @@ import externalAdviceRoutes from './routes/externalAdviceRoutes';
 import labRoutes from './routes/labRoutes';
 import monitoringRoutes from './routes/monitoringRoutes';
 import { responseErrorCaptureMiddleware, pruneOldSystemErrors } from './services/monitoringService';
+import { apiLimiter } from './middleware/rateLimiters';
 import { QueueRunner } from './services/communication/queueRunner';
 import { HistoricalBatchService } from './services/historicalMigration/HistoricalBatchService';
 
@@ -136,6 +137,9 @@ app.use('/uploads', async (req, res, next) => {
 
 // Capture all backend 4xx/5xx failures privately in SystemErrorLog
 app.use(responseErrorCaptureMiddleware);
+
+// Apply baseline rate limiting across all /api endpoints
+app.use('/api', apiLimiter);
 
 // Prevent browser GET /uploads/... 404 console spam when legacy upload files are absent on disk
 app.use('/api', (req, res, next) => {
