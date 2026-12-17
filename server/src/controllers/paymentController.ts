@@ -195,13 +195,12 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
 
       let updatedVisit: any = visit;
       const newBalance = balance - amount;
-      
-      // A partial payment must NOT complete the visit.
-      // Only when the authoritative backend balance becomes exactly 0 does the visit complete.
-      if (newBalance === 0) {
-        // Check if there is a prescription with items that still requires dispensing
-        const hasPendingDispensing = (visit.prescription?.items?.length ?? 0) > 0 && !visit.dispensing;
+      const hasPendingDispensing = (visit.prescription?.items?.length ?? 0) > 0 && !visit.dispensing;
 
+      // A partial payment must NOT set Visit.status = 'COMPLETED' (so remaining balance stays on Partial Payments).
+      // However, if no medicines remain to dispense, mark Visit READY_FOR_PAYMENT and QueueEntry Completed
+      // so Reception Desk no longer shows "Ready at Reception".
+      if (newBalance === 0) {
         if (hasPendingDispensing) {
           // Keep visit in READY_FOR_RECEPTION so Reception can dispense medicines
           updatedVisit = await tx.visit.update({
@@ -243,6 +242,22 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
               }
             }).catch(() => {});
           }
+        }
+      } else if (!hasPendingDispensing) {
+        if (visit.status !== 'READY_FOR_PAYMENT') {
+          updatedVisit = await tx.visit.update({
+            where: { id: visit.id },
+            data: { status: 'READY_FOR_PAYMENT' },
+            include: { patient: true, payments: true, prescription: true, dispensing: true }
+          });
+        }
+
+        const qEntry = await tx.queueEntry.findUnique({ where: { visitId: visit.id } });
+        if (qEntry && qEntry.status !== 'Completed') {
+          await tx.queueEntry.update({
+            where: { id: qEntry.id },
+            data: { status: 'Completed' }
+          });
         }
       }
 

@@ -669,7 +669,12 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       const updatedVisit = res.visit || (res as any).data?.visit;
 
       if (payment) setPayments(prev => [...prev, payment]);
-      if (updatedVisit) setVisits(prev => prev.map(v => v.id === visitId ? updatedVisit : v));
+      if (updatedVisit) {
+        setVisits(prev => prev.map(v => v.id === visitId ? updatedVisit : v));
+        if (updatedVisit.status === 'COMPLETED' || updatedVisit.status === 'READY_FOR_PAYMENT') {
+          setQueue(prev => prev.map(q => q.visitId === visitId ? { ...q, status: 'Completed' } : q));
+        }
+      }
 
       return { success: true }
     } catch (err: any) {

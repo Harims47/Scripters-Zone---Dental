@@ -594,6 +594,40 @@ export function syncDatabaseSchema(): Promise<void> {
          AND q.\`status\` = 'Ready at Reception'`,
       'Sync QueueEntry Completed for zero-due visits'
     );
+
+    // 10. Reconcile partially-paid visits with no pending medicines so Reception Desk shows Completed
+    await safeExecute(
+      `UPDATE \`Visit\` v
+       LEFT JOIN \`Prescription\` p ON p.\`visitId\` = v.\`id\`
+       LEFT JOIN \`Dispensing\` d ON d.\`visitId\` = v.\`id\`
+       SET v.\`status\` = 'READY_FOR_PAYMENT'
+       WHERE v.\`status\` = 'READY_FOR_RECEPTION'
+         AND COALESCE(v.\`amountDue\`, 0) > 0
+         AND EXISTS (
+           SELECT 1 FROM \`Payment\` pay
+           WHERE pay.\`visitId\` = v.\`id\` AND pay.\`status\` IN ('Paid', 'Completed') AND pay.\`amount\` > 0
+         )
+         AND (
+           d.\`id\` IS NOT NULL
+           OR p.\`id\` IS NULL
+           OR NOT EXISTS (
+             SELECT 1 FROM \`PrescriptionItem\` pi WHERE pi.\`prescriptionId\` = p.\`id\`
+           )
+         )`,
+      'Reconcile partially-paid READY_FOR_RECEPTION visits'
+    );
+    await safeExecute(
+      `UPDATE \`QueueEntry\` q
+       INNER JOIN \`Visit\` v ON q.\`visitId\` = v.\`id\`
+       SET q.\`status\` = 'Completed'
+       WHERE v.\`status\` = 'READY_FOR_PAYMENT'
+         AND q.\`status\` = 'Ready at Reception'
+         AND EXISTS (
+           SELECT 1 FROM \`Payment\` pay
+           WHERE pay.\`visitId\` = v.\`id\` AND pay.\`status\` IN ('Paid', 'Completed') AND pay.\`amount\` > 0
+         )`,
+      'Sync QueueEntry Completed for partially-paid visits'
+    );
   })();
 
   return schemaSyncPromise;

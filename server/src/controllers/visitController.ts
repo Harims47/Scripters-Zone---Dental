@@ -588,7 +588,9 @@ export const exportVisits = async (req: Request, res: Response, next: NextFuncti
         patient: true,
         queueEntry: true,
         payments: true,
-        appointment: true
+        appointment: true,
+        prescription: { include: { items: true } },
+        dispensing: true
       }
     });
 
@@ -603,11 +605,17 @@ export const exportVisits = async (req: Request, res: Response, next: NextFuncti
       : rawVisits;
 
     const flatData: any[] = visits.map(v => {
+      const isDoctorHandled = v.paymentOwner === 'DOCTOR';
+      const totalPaid = isDoctorHandled ? 0 : (v.payments || []).reduce((sum, p) => sum + p.amount, 0);
+      const amountDue = isDoctorHandled ? 0 : (v.amountDue || 0);
+      const hasPendingDispensing = (v.prescription?.items?.length ?? 0) > 0 && !v.dispensing;
+
       let calcStage = 'Waiting';
       const isNextDayTransfer = v.reasonForVisit?.startsWith('[Transferred');
       if (isNextDayTransfer) calcStage = 'Next Day';
       else if (v.status === 'CANCELLED') calcStage = 'Cancelled';
       else if (v.status === 'COMPLETED') calcStage = 'Completed';
+      else if (v.status === 'READY_FOR_PAYMENT' && totalPaid > 0 && !hasPendingDispensing) calcStage = 'Completed';
       else if (v.queueEntry) {
         if (v.queueEntry.status === 'Waiting') calcStage = 'Waiting';
         else if (v.queueEntry.status === 'In Progress' || v.queueEntry.status === 'With Doctor' || v.queueEntry.status === 'Called') calcStage = 'With Doctor';
@@ -615,10 +623,6 @@ export const exportVisits = async (req: Request, res: Response, next: NextFuncti
         else if (v.queueEntry.status === 'Completed') calcStage = 'Ready at Reception';
         else calcStage = v.queueEntry.status;
       }
-
-      const isDoctorHandled = v.paymentOwner === 'DOCTOR';
-      const totalPaid = isDoctorHandled ? 0 : (v.payments || []).reduce((sum, p) => sum + p.amount, 0);
-      const amountDue = isDoctorHandled ? 0 : (v.amountDue || 0);
       const paymentStatus = deriveVisitPaymentLabel({
         amountDue,
         totalPaid,

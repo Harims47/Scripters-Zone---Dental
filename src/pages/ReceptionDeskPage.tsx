@@ -340,6 +340,14 @@ export function ReceptionDeskPage() {
 
     let data: any[] = [];
 
+    const hasPendingPrescriptionForVisit = (visitId?: string | null, visitObj?: any): boolean => {
+      if (!visitId) return false;
+      const rx = prescriptions.find(p => p.visitId === visitId) || visitObj?.prescription;
+      const hasItems = (rx?.items?.length ?? 0) > 0;
+      const hasDisp = dispensings.some(d => d.visitId === visitId) || Boolean(visitObj?.dispensing);
+      return hasItems && !hasDisp;
+    };
+
     if (isViewingToday) {
       // 1. Live Queue Entries
       const queueItems = queue.map(q => {
@@ -353,24 +361,29 @@ export function ReceptionDeskPage() {
         const isNextDayTransfer = Boolean(v?.reasonForVisit?.startsWith('[Transferred'));
         const isDoctorTransfer = !isNextDayTransfer && q.status === 'Transferred';
 
-        let stage = 'Waiting';
-        if (isNextDayTransfer) stage = 'Next Day';
-        else if (isDoctorTransfer) stage = 'Transferred';
-        else if (q.status === 'Waiting') stage = 'Waiting';
-        else if (q.status === 'In Progress' || q.status === 'With Doctor' || q.status === 'Called') stage = 'With Doctor';
-        else if (q.status === 'Completed' && v?.status !== 'COMPLETED') stage = 'Ready at Reception';
-        else if (q.status === 'Dispensing' || q.status === 'Payment' || q.status === 'Ready at Reception') stage = 'Ready at Reception';
-        else if (q.status === 'Cancelled') stage = 'Cancelled';
-        else stage = q.status;
-
         const isDoctorHandled = v?.paymentOwner === 'DOCTOR';
         const visitPayments = payments.filter(pay => pay.visitId === v?.id);
         const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
         const amountDue = v?.amountDue || 0;
+        const isCheckedOutPartial =
+          v?.status === 'READY_FOR_PAYMENT' &&
+          totalPaid > 0 &&
+          !hasPendingPrescriptionForVisit(v?.id, v);
+
+        let stage = 'Waiting';
+        if (isNextDayTransfer) stage = 'Next Day';
+        else if (isDoctorTransfer) stage = 'Transferred';
+        else if (v?.status === 'CANCELLED' || q.status === 'Cancelled') stage = 'Cancelled';
+        else if (v?.status === 'COMPLETED' || isCheckedOutPartial) stage = 'Completed';
+        else if (q.status === 'Waiting') stage = 'Waiting';
+        else if (q.status === 'In Progress' || q.status === 'With Doctor' || q.status === 'Called') stage = 'With Doctor';
+        else if (q.status === 'Completed') stage = 'Ready at Reception';
+        else if (q.status === 'Dispensing' || q.status === 'Payment' || q.status === 'Ready at Reception') stage = 'Ready at Reception';
+        else stage = q.status;
+
         const isReadyOrCompleted =
           stage === 'Ready at Reception' ||
           stage === 'Completed' ||
-          v?.status === 'COMPLETED' ||
           v?.status === 'READY_FOR_RECEPTION' ||
           v?.status === 'READY_FOR_PAYMENT';
 
@@ -425,11 +438,16 @@ export function ReceptionDeskPage() {
           isCancelled: v.status === 'CANCELLED',
         });
 
+        const isCheckedOutPartial =
+          v.status === 'READY_FOR_PAYMENT' &&
+          totalPaid > 0 &&
+          !hasPendingPrescriptionForVisit(v.id, v);
+
         let stage = 'Completed';
         if (isTransferred) stage = 'Next Day';
         else if (v.status === 'CANCELLED') stage = 'Cancelled';
-        else if (v.status === 'COMPLETED') stage = 'Completed';
-        else if (v.status === 'READY_FOR_RECEPTION') stage = 'Ready at Reception';
+        else if (v.status === 'COMPLETED' || isCheckedOutPartial) stage = 'Completed';
+        else if (v.status === 'READY_FOR_RECEPTION' || v.status === 'READY_FOR_PAYMENT') stage = 'Ready at Reception';
         else if (v.status === 'WITH_DOCTOR' || (v.status as any) === 'IN_PROGRESS') stage = 'With Doctor';
         else if (v.status === 'WAITING') stage = 'Waiting';
 
@@ -481,11 +499,16 @@ export function ReceptionDeskPage() {
           isCancelled: v.status === 'CANCELLED',
         });
 
+        const isCheckedOutPartial =
+          v.status === 'READY_FOR_PAYMENT' &&
+          totalPaid > 0 &&
+          !hasPendingPrescriptionForVisit(v.id, v);
+
         let stage = 'Completed';
         if (isTransferred) stage = 'Next Day';
         else if (v.status === 'CANCELLED') stage = 'Cancelled';
-        else if ((v.status as any) === 'COMPLETED') stage = 'Completed';
-        else if (v.status === 'READY_FOR_RECEPTION') stage = 'Ready at Reception';
+        else if ((v.status as any) === 'COMPLETED' || isCheckedOutPartial) stage = 'Completed';
+        else if (v.status === 'READY_FOR_RECEPTION' || v.status === 'READY_FOR_PAYMENT') stage = 'Ready at Reception';
         else if (v.status === 'WITH_DOCTOR' || (v.status as any) === 'IN_PROGRESS') stage = 'With Doctor';
         else if (v.status === 'WAITING') stage = 'Waiting';
 
@@ -549,7 +572,7 @@ export function ReceptionDeskPage() {
     });
 
     return data;
-  }, [queue, visits, patients, doctors, staff, payments, search, stageFilter, visitTypeFilter, selectedDate, todayStr]);
+  }, [queue, visits, patients, doctors, staff, payments, prescriptions, dispensings, search, stageFilter, visitTypeFilter, selectedDate, todayStr]);
 
   // Scheduled appointments for selected date (today or past date) awaiting Check-In to receive a token
   const todayPendingAppointments = useMemo(() => {
