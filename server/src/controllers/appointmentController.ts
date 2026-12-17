@@ -164,10 +164,17 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       null;
 
     const doc = resolvedDoctorId ? staffMap.get(resolvedDoctorId) : null;
+    const dateStr = (a.date || '').split('T')[0].split(' ')[0];
+    if (a.status === 'Cancelled' || linkedVisit?.status === 'CANCELLED') {
+      continue;
+    }
+
     const isVisitCompleted =
       activeVisit?.status === 'COMPLETED' ||
       a.status === 'Completed';
-    const computedStatus = isVisitCompleted ? 'Completed' : (a.status || 'Scheduled');
+    const computedStatus = isVisitCompleted
+      ? 'Completed'
+      : (dateStr ? 'Scheduled' : 'Planned');
 
     let doctorName = doc?.name;
     if (!doctorName && resolvedDoctorId) {
@@ -203,7 +210,7 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       doctorId: resolvedDoctorId || healDoctorId,
       providerId: resolvedDoctorId || healDoctorId,
       doctorName: doctorName,
-      date: (a.date || '').split('T')[0].split(' ')[0],
+      date: dateStr,
       time: a.time || '10:00 AM',
       type: a.type || 'Consultation',
       procedureName: a.type || 'Consultation',
@@ -216,50 +223,103 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     });
   }
 
-  // Map Clinical Sittings marked while consulting
-  for (const s of sittings) {
-    const pt = s.treatmentPlanItem?.treatmentPlan?.patient;
-    const procName = s.treatmentPlanItem?.catalogItem?.name || 'Clinical Treatment';
-    const teethTag = s.treatmentPlanItem?.toothNumbers ? ` (#${s.treatmentPlanItem.toothNumbers})` : '';
+  const toDateYMD = (val: any): string => {
+    if (!val) return '';
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (match) return match[1];
+    }
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+  };
 
-    // Resolve the exact doctor who created / performed the sitting
-    const resolvedDocId = s.doctorId ||
-      s.visit?.doctorId ||
-      s.treatmentPlanItem?.completedVisit?.doctorId ||
+  const todayStr = new Date().toLocaleDateString('en-CA');
+
+  // Map Clinical Sittings grouped by treatmentPlanItemId so each planned course shows
+  // one dynamic card with the current/next sitting (e.g., Sitting 2 of 18 after Sitting 1 is completed)
+  // and its nearby upcoming scheduled date.
+  const sittingsByPlanItem = new Map<string, typeof sittings>();
+  for (const s of sittings) {
+    if (s.status === 'Cancelled' || s.visit?.status === 'CANCELLED') continue;
+    const groupKey = s.treatmentPlanItemId || s.id;
+    const existing = sittingsByPlanItem.get(groupKey);
+    if (existing) {
+      existing.push(s);
+    } else {
+      sittingsByPlanItem.set(groupKey, [s]);
+    }
+  }
+
+  for (const groupSessions of sittingsByPlanItem.values()) {
+    const valid = [...groupSessions].sort((a, b) => (a.sittingNumber || 0) - (b.sittingNumber || 0));
+    if (valid.length === 0) continue;
+
+    const first = valid[0];
+    const isPlanCompleted = first.treatmentPlanItem?.status === 'Completed';
+    const completedSessions = valid.filter(
+      s => s.status === 'Completed' || (s.visit && s.visit.status === 'COMPLETED')
+    );
+    const pendingSessions = valid.filter(
+      s => !(s.status === 'Completed' || (s.visit && s.visit.status === 'COMPLETED'))
+    );
+    const lastCompleted = completedSessions.length > 0 ? completedSessions[completedSessions.length - 1] : null;
+    const lastCompletedNextDate = toDateYMD(lastCompleted?.nextSittingDate);
+
+    let chosen = valid[0];
+    let dateStr = '';
+    let apptStatus: 'Completed' | 'Scheduled' | 'Planned' = 'Planned';
+
+    if (!isPlanCompleted && pendingSessions.length > 0) {
+      // Always show the first uncompleted sitting in sequential order (do not skip Sitting 1 even if its date passed)
+      chosen = pendingSessions[0];
+      dateStr = toDateYMD(chosen.plannedDate || chosen.nextSittingDate) || lastCompletedNextDate || '';
+      apptStatus = dateStr ? 'Scheduled' : 'Planned';
+    } else {
+      chosen = lastCompleted || valid[valid.length - 1];
+      dateStr = toDateYMD(
+        chosen.actualDate ||
+        chosen.plannedDate ||
+        chosen.visit?.visitDate ||
+        chosen.visit?.createdAt
+      );
+      apptStatus = 'Completed';
+    }
+
+    const pt = chosen.treatmentPlanItem?.treatmentPlan?.patient;
+    const procName = chosen.treatmentPlanItem?.catalogItem?.name || 'Clinical Treatment';
+    const teethTag = chosen.treatmentPlanItem?.toothNumbers ? ` (#${chosen.treatmentPlanItem.toothNumbers})` : '';
+
+    // Resolve the exact doctor for this sitting (fallback to completed sitting or plan/visit doctor)
+    const resolvedDocId =
+      chosen.doctorId ||
+      chosen.visit?.doctorId ||
+      lastCompleted?.doctorId ||
+      valid.find(v => v.doctorId)?.doctorId ||
+      chosen.treatmentPlanItem?.completedVisit?.doctorId ||
       pt?.visits?.find((v: any) => v.doctorId)?.doctorId ||
       null;
 
     const docObj = resolvedDocId ? staffMap.get(resolvedDocId) : null;
-    const doctorName = docObj?.name || s.doctor?.name || (resolvedDocId ? 'Assigned Doctor' : 'Unassigned Doctor');
+    const doctorName = docObj?.name || chosen.doctor?.name || lastCompleted?.doctor?.name || (resolvedDocId ? 'Assigned Doctor' : 'Unassigned Doctor');
 
-    const dateObj = s.plannedDate || s.nextSittingDate || s.actualDate || null;
-    const dateStr = dateObj ? new Date(dateObj).toISOString().split('T')[0] : '';
-    
     // Consultation sittings do not record an appointment time slot - set empty to avoid random/synthetic times
     const timeStr = '';
 
-    const totalSittings = Math.max(s.treatmentPlanItem?.totalSittings || 1, s.sittingNumber || 1);
-    const rawStage = (s.stage || '').trim();
+    const maxSittingNum = valid.reduce((max, item) => Math.max(max, item.sittingNumber || 1), 1);
+    const totalSittings = Math.max(chosen.treatmentPlanItem?.totalSittings || 1, maxSittingNum, valid.length);
+    const rawStage = (chosen.stage || '').trim();
     const isRedundantStage =
       !rawStage ||
-      rawStage.toLowerCase() === `sitting ${s.sittingNumber}` ||
+      rawStage.toLowerCase() === `sitting ${chosen.sittingNumber}` ||
       rawStage.toLowerCase() === 'primary session';
-    const sittingLabel = `Sitting ${s.sittingNumber} of ${totalSittings}${!isRedundantStage ? ` • ${rawStage}` : ''}`;
-
-    let apptStatus = 'Scheduled';
-    if (s.status === 'Completed' || (s.visit && s.visit.status === 'COMPLETED')) {
-      apptStatus = 'Completed';
-    } else if (s.status === 'In Progress' || (s.visit && ['IN_PROGRESS', 'WITH_DOCTOR'].includes(s.visit.status))) {
-      apptStatus = 'In Progress';
-    } else if (s.status === 'Cancelled' || (s.visit && s.visit.status === 'CANCELLED')) {
-      apptStatus = 'Cancelled';
-    }
+    const sittingLabel = `Sitting ${chosen.sittingNumber} of ${totalSittings}${!isRedundantStage ? ` • ${rawStage}` : ''}`;
 
     unified.push({
-      id: s.id,
+      id: chosen.id,
       source: 'CLINICAL_SITTING',
       sourceLabel: 'Consultation Sitting',
-      patientId: s.treatmentPlanItem?.treatmentPlan?.patientId || '',
+      patientId: chosen.treatmentPlanItem?.treatmentPlan?.patientId || '',
       patientName: pt?.name || 'Unknown Patient',
       patientPhone: pt?.phone || '-',
       patient: pt || { name: 'Unknown Patient', phone: '-' },
@@ -270,14 +330,14 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       time: timeStr,
       type: procName,
       procedureName: `${procName}${teethTag}`,
-      procedureCategory: s.treatmentPlanItem?.catalogItem?.category || null,
+      procedureCategory: chosen.treatmentPlanItem?.catalogItem?.category || null,
       sittingInfo: sittingLabel,
-      sittingNumber: s.sittingNumber,
+      sittingNumber: chosen.sittingNumber,
       totalSittings,
       status: apptStatus,
-      notes: s.clinicalNotes || s.workPerformed || s.followUpInstructions || '',
+      notes: chosen.clinicalNotes || chosen.workPerformed || chosen.followUpInstructions || '',
       photoUrl: null,
-      createdAt: s.createdAt
+      createdAt: chosen.createdAt
     });
   }
 
@@ -373,12 +433,32 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     );
   }
 
-  // Sort chronologically by date and time (fixed dates first, unfixed dates after)
+  // Prioritize nearby upcoming appointments first (Today & future ascending),
+  // then overdue uncompleted scheduled, then Planned (Date not fixed), then Completed (newest first).
+  const getSortBucket = (item: UnifiedAppointmentItem): number => {
+    if (item.status === 'Completed') return 3;
+    if (item.date && item.date >= todayStr) return 0;
+    if (item.date && item.date < todayStr) return 1;
+    return 2;
+  };
+
   filtered.sort((a, b) => {
-    if (a.date && !b.date) return -1;
-    if (!a.date && b.date) return 1;
-    if (a.date !== b.date) return a.date.localeCompare(b.date);
-    if (a.time !== b.time) return a.time.localeCompare(b.time);
+    const ba = getSortBucket(a);
+    const bb = getSortBucket(b);
+    if (ba !== bb) return ba - bb;
+
+    if (ba === 0) {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      if (a.time !== b.time) return a.time.localeCompare(b.time);
+      return (a.sittingNumber || 0) - (b.sittingNumber || 0);
+    }
+    if (ba === 1 || ba === 3) {
+      if (a.date !== b.date) return (b.date || '').localeCompare(a.date || '');
+      return (a.sittingNumber || 0) - (b.sittingNumber || 0);
+    }
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    if (ta !== tb) return tb - ta;
     return (a.sittingNumber || 0) - (b.sittingNumber || 0);
   });
 
@@ -432,15 +512,18 @@ async function buildAppointmentCategorySummary(records: UnifiedAppointmentItem[]
     orderBy: { name: 'asc' }
   });
 
-  const summaryMap = new Map<DashboardCardCategory, { total: number; procMap: Map<string, number> }>();
+  const summaryMap = new Map<
+    DashboardCardCategory,
+    { patientIds: Set<string>; procPatientMap: Map<string, Set<string>> }
+  >();
   for (const cat of DASHBOARD_CARD_CATEGORIES) {
-    summaryMap.set(cat, { total: 0, procMap: new Map<string, number>() });
+    summaryMap.set(cat, { patientIds: new Set<string>(), procPatientMap: new Map<string, Set<string>>() });
   }
 
   for (const item of catalogItems) {
     const bucket = summaryMap.get(item.category as DashboardCardCategory);
-    if (bucket && !bucket.procMap.has(item.name)) {
-      bucket.procMap.set(item.name, 0);
+    if (bucket && !bucket.procPatientMap.has(item.name)) {
+      bucket.procPatientMap.set(item.name, new Set<string>());
     }
   }
 
@@ -459,23 +542,24 @@ async function buildAppointmentCategorySummary(records: UnifiedAppointmentItem[]
     const bucket = summaryMap.get(matchedCat)!;
 
     // Strictly match procedures defined in the Treatment Catalog (never invent ad-hoc chips like "Ortho Review")
-    const targetKey = Array.from(bucket.procMap.keys()).find(
+    const targetKey = Array.from(bucket.procPatientMap.keys()).find(
       k => k.toLowerCase() === cleanProc.toLowerCase()
     );
     if (!targetKey) continue;
 
-    bucket.total += 1;
-    bucket.procMap.set(targetKey, (bucket.procMap.get(targetKey) || 0) + 1);
+    const patientKey = rec.patientId || `${rec.patientName}-${rec.patientPhone}` || rec.id;
+    bucket.patientIds.add(patientKey);
+    bucket.procPatientMap.get(targetKey)!.add(patientKey);
   }
 
   return DASHBOARD_CARD_CATEGORIES.map((category) => {
     const bucket = summaryMap.get(category)!;
-    const procedures = Array.from(bucket.procMap.entries())
-      .map(([name, count]) => ({ name, count }))
+    const procedures = Array.from(bucket.procPatientMap.entries())
+      .map(([name, patientSet]) => ({ name, count: patientSet.size }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return {
       category,
-      total: bucket.total,
+      total: bucket.patientIds.size,
       procedures
     };
   });
@@ -499,7 +583,13 @@ export const getAppointments = async (req: Request, res: Response, next: NextFun
     const baseRecords = await buildUnifiedAppointments({ ...query, category: 'all', procedure: 'all-procedures' });
     const allRecords = baseRecords.filter(u => {
       if (rawCategory && rawCategory !== 'all') {
-        if ((u.procedureCategory || '').toLowerCase() !== rawCategory) return false;
+        const cleanProc = (u.procedureName || u.type || '').replace(/\s*\(#.*?\)\s*$/, '').trim();
+        const effectiveCat = (
+          u.procedureCategory ||
+          resolveDirectBookingCategory(`${cleanProc} ${u.type || ''}`) ||
+          ''
+        ).toLowerCase();
+        if (effectiveCat !== rawCategory) return false;
       }
       if (rawProcedure && rawProcedure !== 'all-procedures' && rawProcedure !== 'all') {
         const cleanProc = (u.procedureName || '').replace(/\s*\(#.*?\)\s*$/, '').trim().toLowerCase();

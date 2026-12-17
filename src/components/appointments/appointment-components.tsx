@@ -4,13 +4,15 @@ import { DEMO_PROVIDERS } from '../../lib/mock-data'
 import { useClinicContext } from '../../context/ClinicContext'
 import { type AppointmentStatus } from '../../lib/mock-data'
 
-export function getAppointmentStatusBadge(status: AppointmentStatus) {
+export function getAppointmentStatusBadge(status: AppointmentStatus | string) {
   switch (status) {
-    case 'Scheduled': return <Badge variant="statusWaiting"><span className="w-1.5 h-1.5 rounded-full bg-amber-500 mr-1.5" /> Scheduled</Badge>;
-    case 'Completed': return <Badge variant="statusInactive"><span className="w-1.5 h-1.5 rounded-full bg-slate-400 mr-1.5" /> Completed</Badge>;
-    case 'Cancelled': return <Badge variant="statusCancelled"><span className="w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5" /> Cancelled</Badge>;
-    case 'No Show': return <Badge variant="statusCancelled"><span className="w-1.5 h-1.5 rounded-full bg-slate-500 mr-1.5" /> No Show</Badge>;
-    default: return <Badge variant="outline">{status}</Badge>;
+    case 'Completed':
+      return <Badge variant="statusInactive"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5" /> Completed</Badge>;
+    case 'Planned':
+      return <Badge variant="statusWaiting"><span className="w-1.5 h-1.5 rounded-full bg-amber-500 mr-1.5" /> Planned</Badge>;
+    case 'Scheduled':
+    default:
+      return <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200"><span className="w-1.5 h-1.5 rounded-full bg-sky-500 mr-1.5" /> Scheduled</Badge>;
   }
 }
 

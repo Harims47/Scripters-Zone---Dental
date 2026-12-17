@@ -253,13 +253,9 @@ export function OrthoRctAppointmentAlertModal() {
                     </Badge>
                     <Badge
                       variant="outline"
-                      className={
-                        item.status === 'In Progress'
-                          ? 'bg-amber-50 text-amber-800 border-amber-200 text-[10px] font-semibold'
-                          : 'bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-semibold'
-                      }
+                      className="bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-semibold"
                     >
-                      {item.status}
+                      {item.status === 'Completed' ? 'Completed' : (item.date ? 'Scheduled' : 'Planned')}
                     </Badge>
                   </div>
                 </div>

@@ -71,8 +71,12 @@ export function TreatmentProgressSchedule({
             ? sessions.filter(s => s.status === 'Completed').length
             : (item.status === 'Completed' ? totalSittings : 0)
           const pendingSessions = sessions.filter(s => s.status !== 'Completed' && s.status !== 'Cancelled')
-          const scheduledUpcoming = pendingSessions.filter(s => Boolean(s.plannedDate || s.nextSittingDate))
-          const nextSitting = scheduledUpcoming[0] || pendingSessions[0] || null
+          const lastCompleted = [...sessions].reverse().find(s => s.status === 'Completed')
+          const inheritedNextDate = formatShortDate(lastCompleted?.nextSittingDate)
+          const nextSitting = pendingSessions[0] || null
+          const nextSittingDateLabel = nextSitting
+            ? (formatShortDate(nextSitting.plannedDate || nextSitting.nextSittingDate) || inheritedNextDate)
+            : null
           const progressPct = totalSittings > 0 ? Math.min(100, Math.round((completedCount / totalSittings) * 100)) : 0
           const teeth = parseTeeth(item)
           const teethLabel = formatTeethLabel(item)
@@ -111,8 +115,8 @@ export function TreatmentProgressSchedule({
                       <span className="flex items-center gap-1 text-slate-700 flex-wrap">
                         <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                         Next: <strong>Sitting {nextSitting.sittingNumber} of {totalSittings}</strong> —{' '}
-                        <span className={(nextSitting.plannedDate || nextSitting.nextSittingDate) ? 'font-semibold text-slate-900' : 'text-slate-500 italic'}>
-                          {formatShortDate(nextSitting.plannedDate || nextSitting.nextSittingDate) || 'Date not fixed'}
+                        <span className={nextSittingDateLabel ? 'font-semibold text-slate-900' : 'text-slate-500 italic'}>
+                          {nextSittingDateLabel || 'Date not fixed'}
                         </span>
                         {nextSitting.doctor?.name ? ` • ${nextSitting.doctor.name}` : ''}
                       </span>
@@ -145,9 +149,14 @@ export function TreatmentProgressSchedule({
               {isExpanded && sessions.length > 0 && (
                 <div className={compact ? 'grid grid-cols-1 gap-2 pt-1.5' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1.5'}>
                   {sessions.map(s => {
+                    const isFirstPending = pendingSessions[0]?.id === s.id
                     const sDate = s.status === 'Completed'
                       ? formatShortDate(s.actualDate || s.plannedDate)
-                      : formatShortDate(s.plannedDate || s.nextSittingDate)
+                      : (formatShortDate(s.plannedDate || s.nextSittingDate) || (isFirstPending ? inheritedNextDate : null))
+                    const sittingDisplayStatus =
+                      s.status === 'Completed'
+                        ? 'Completed'
+                        : (sDate ? 'Scheduled' : 'Planned')
                     const cleanStage = s.stage && s.stage.trim().toLowerCase() !== `sitting ${s.sittingNumber}` && s.stage.trim().toLowerCase() !== 'primary session'
                       ? s.stage.trim()
                       : null
@@ -155,9 +164,11 @@ export function TreatmentProgressSchedule({
                       <div
                         key={s.id}
                         className={`p-2 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
-                          s.status === 'Completed'
+                          sittingDisplayStatus === 'Completed'
                             ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                            : 'bg-white border-slate-200 text-slate-700'
+                            : sittingDisplayStatus === 'Scheduled'
+                              ? 'bg-sky-50/50 border-sky-200 text-slate-800'
+                              : 'bg-white border-slate-200 text-slate-700'
                         }`}
                       >
                         <div className="min-w-0">
@@ -171,14 +182,14 @@ export function TreatmentProgressSchedule({
                         </div>
                         <Badge
                           className={`text-[9px] shrink-0 ${
-                            s.status === 'Completed'
+                            sittingDisplayStatus === 'Completed'
                               ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                              : s.status === 'Cancelled'
-                                ? 'bg-rose-100 text-rose-700 border-rose-200'
+                              : sittingDisplayStatus === 'Scheduled'
+                                ? 'bg-sky-100 text-sky-800 border-sky-200'
                                 : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}
                         >
-                          {s.status}
+                          {sittingDisplayStatus}
                         </Badge>
                       </div>
                     )
@@ -206,7 +217,9 @@ export function TreatmentProgressSchedule({
                     </div>
                   </div>
                   <Badge className="bg-indigo-100 text-indigo-800 border-indigo-200 text-[10px] shrink-0">
-                    {appt.status}
+                    {appt.status === 'Completed'
+                      ? 'Completed'
+                      : ((formatShortDate(appt.date) || appt.date) ? 'Scheduled' : 'Planned')}
                   </Badge>
                 </div>
               ))}

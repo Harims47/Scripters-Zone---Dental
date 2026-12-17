@@ -336,8 +336,13 @@ export function AppointmentsPage() {
                       <h3 className="text-slate-600 text-xs font-semibold uppercase tracking-wider">
                         {card.category}
                       </h3>
-                      <div className="text-3xl font-extrabold text-slate-900 tracking-tight leading-none mt-1">
-                        {card.total}
+                      <div className="flex items-baseline gap-1.5 mt-1">
+                        <span className="text-3xl font-extrabold text-slate-900 tracking-tight leading-none">
+                          {card.total}
+                        </span>
+                        <span className="text-xs font-medium text-slate-500">
+                          {card.total === 1 ? 'Patient' : 'Patients'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -473,13 +478,6 @@ export function AppointmentsPage() {
                   : doc?.name || row.doctorName || 'Unassigned Doctor'
 
               const cleanDate = (row.date || '').split('T')[0].split(' ')[0]
-              const hasActiveVisit = visits.some(
-                v => v.patientId === row.patientId && ['IN_PROGRESS', 'WAITING', 'READY_FOR_PAYMENT'].includes(v.status)
-              )
-              const statusBadge =
-                hasActiveVisit && row.status === 'Scheduled'
-                  ? <Badge variant="statusActive">In Clinic</Badge>
-                  : getAppointmentStatusBadge(row.status as AppointmentStatus)
 
               const categoryLabel = row.procedureCategory
                 ? (row.procedureCategory === 'Orthodontics' ? 'Ortho' : row.procedureCategory)
@@ -537,7 +535,6 @@ export function AppointmentsPage() {
                           Date not fixed
                         </Badge>
                       )}
-                      {statusBadge}
                       {row.patientId && (
                         <Button
                           size="icon"
@@ -765,15 +762,12 @@ export function AppointmentsPage() {
                     <label className="text-sm font-semibold text-slate-700">Status<span className="text-rose-500 ml-1">*</span></label>
                     <select
                       className="flex h-10 w-full rounded-xl border border-input bg-white px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
-                      value={activeItem.status || 'Scheduled'}
+                      value={activeItem.status === 'Completed' ? 'Completed' : (activeItem.date ? 'Scheduled' : 'Planned')}
                       onChange={e => setActiveItem(prev => ({ ...prev, status: e.target.value as AppointmentStatus }))}
                     >
                       <option value="Scheduled">Scheduled</option>
-
-                      <option value="Checked In">Checked In</option>
+                      <option value="Planned">Planned</option>
                       <option value="Completed">Completed</option>
-                      <option value="Cancelled">Cancelled</option>
-                      <option value="No Show">No Show</option>
                     </select>
                   </div>
                 )}
