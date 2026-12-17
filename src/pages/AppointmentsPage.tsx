@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2, Eye } from 'lucide-react'
+import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2, Eye, Stethoscope, Smile, Scissors, Crown } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
 import { Button } from '../components/ui/button'
@@ -47,6 +47,42 @@ interface AppointmentRow {
   whatsappAvailable?: boolean | null
 }
 
+interface AppointmentCategorySummary {
+  category: 'Endodontics' | 'Orthodontics' | 'Surgery' | 'Prosthodontics'
+  total: number
+  procedures: { name: string; count: number }[]
+}
+
+const CATEGORY_CARD_STYLE: Record<
+  AppointmentCategorySummary['category'],
+  { icon: any; bgClass: string; colorClass: string; chipActive: string }
+> = {
+  Endodontics: {
+    icon: Stethoscope,
+    bgClass: 'bg-teal-100/80',
+    colorClass: 'text-teal-700',
+    chipActive: 'bg-teal-600 text-white border-teal-600'
+  },
+  Orthodontics: {
+    icon: Smile,
+    bgClass: 'bg-indigo-100/80',
+    colorClass: 'text-indigo-700',
+    chipActive: 'bg-indigo-600 text-white border-indigo-600'
+  },
+  Surgery: {
+    icon: Scissors,
+    bgClass: 'bg-amber-100/80',
+    colorClass: 'text-amber-700',
+    chipActive: 'bg-amber-600 text-white border-amber-600'
+  },
+  Prosthodontics: {
+    icon: Crown,
+    bgClass: 'bg-sky-100/80',
+    colorClass: 'text-sky-700',
+    chipActive: 'bg-sky-600 text-white border-sky-600'
+  }
+}
+
 export function AppointmentsPage() {
   const { currentUser } = useAuth()
   const { patients, visits, staff, addAppointment, updateAppointment, confirmAppointmentArrival } = useClinicContext()
@@ -79,6 +115,7 @@ export function AppointmentsPage() {
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [filterSource, setFilterSource] = useState<'all' | 'direct' | 'sitting'>('all')
+  const [filterCategory, setFilterCategory] = useState('all')
   const [filterProcedure, setFilterProcedure] = useState('all-procedures')
   const [filterDoctor, setFilterDoctor] = useState<string>(defaultDoctorFilter)
   const todayStr = new Date().toLocaleDateString('en-CA')
@@ -98,6 +135,7 @@ export function AppointmentsPage() {
   }, [isDutyDoctor, defaultDoctorFilter, filterDoctor])
 
   const [data, setData] = useState<AppointmentRow[]>([])
+  const [categorySummary, setCategorySummary] = useState<AppointmentCategorySummary[]>([])
   const [meta, setMeta] = useState<PaginationMeta>({ currentPage: 1, pageSize: 10, totalRecords: 0, totalPages: 0 })
   const [isLoading, setIsLoading] = useState(false)
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
@@ -149,15 +187,16 @@ export function AppointmentsPage() {
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }))
-  }, [debouncedSearch, filterSource, filterProcedure, filterDoctor, filterDate, customStartDate, customEndDate])
+  }, [debouncedSearch, filterSource, filterCategory, filterProcedure, filterDoctor, filterDate, customStartDate, customEndDate])
 
-  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fProcedure: string, fDate: string, fDoctor: string, fStart?: string, fEnd?: string) => {
+  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fCategory: string, fProcedure: string, fDate: string, fDoctor: string, fStart?: string, fEnd?: string) => {
     setIsLoading(true)
     try {
       const dateParams = fDate === 'custom'
         ? `&startDate=${encodeURIComponent(fStart || '')}&endDate=${encodeURIComponent(fEnd || '')}`
         : ''
-      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}&doctor=${encodeURIComponent(fDoctor)}${dateParams}`)
+      const catParam = fCategory && fCategory !== 'all' ? `&category=${encodeURIComponent(fCategory)}` : ''
+      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}${catParam}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}&doctor=${encodeURIComponent(fDoctor)}${dateParams}`)
       const payload = res as any
       if (payload.data && payload.meta) {
         const mappedData: AppointmentRow[] = payload.data.map((a: any) => ({
@@ -180,6 +219,7 @@ export function AppointmentsPage() {
           whatsappAvailable: a.patient?.whatsappAvailable
         }))
         setData(mappedData)
+        setCategorySummary(payload.categorySummary || [])
         setMeta(payload.meta)
       }
     } catch (e) {
@@ -190,8 +230,8 @@ export function AppointmentsPage() {
   }, [])
 
   useEffect(() => {
-    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate)
-  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate, fetchAppointments])
+    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterCategory, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate)
+  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterCategory, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate, fetchAppointments])
 
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -414,6 +454,85 @@ export function AppointmentsPage() {
         </div>
       </div>
 
+      {/* Category & Procedure Breakdown Dashboard Cards (2 per row) */}
+      {categorySummary.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {categorySummary.map((card) => {
+            const theme = CATEGORY_CARD_STYLE[card.category]
+            const CardIcon = theme.icon
+            return (
+              <div
+                key={card.category}
+                className="bg-slate-100/80 rounded-2xl border border-slate-200/80 p-5 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] flex flex-col relative group overflow-hidden transition-all duration-200"
+              >
+                <div className={`absolute top-0 right-0 w-24 h-24 rounded-bl-full -mr-4 -mt-4 opacity-40 group-hover:scale-110 transition-transform duration-500 ${theme.bgClass}`} />
+
+                <div className="flex items-start justify-between gap-4 relative z-10 mb-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 shadow-sm ${theme.bgClass} ${theme.colorClass}`}>
+                      <CardIcon className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-slate-600 text-xs font-semibold uppercase tracking-wider">
+                        {card.category}
+                      </h3>
+                      <div className="text-3xl font-extrabold text-slate-900 tracking-tight leading-none mt-1">
+                        {card.total}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Split-up counts per procedure */}
+                <div className="flex flex-wrap gap-1.5 relative z-10 pt-3 border-t border-slate-200/70">
+                  {card.procedures.map((proc) => {
+                    const isSelected =
+                      filterProcedure.toLowerCase() === proc.name.toLowerCase() &&
+                      (filterCategory === 'all' || filterCategory.toLowerCase() === card.category.toLowerCase())
+                    return (
+                      <button
+                        key={proc.name}
+                        type="button"
+                        onClick={() => {
+                          if (isSelected) {
+                            setFilterProcedure('all-procedures')
+                            setFilterCategory('all')
+                          } else {
+                            setFilterProcedure(proc.name)
+                            setFilterCategory(card.category)
+                          }
+                        }}
+                        title={isSelected ? `Clear ${proc.name} filter` : `Filter appointments by ${proc.name}`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                          isSelected
+                            ? theme.chipActive
+                            : proc.count > 0
+                            ? 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200 shadow-2xs'
+                            : 'bg-white/70 hover:bg-white text-slate-400 border-slate-200/70'
+                        }`}
+                      >
+                        <span>{proc.name}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded-md text-[11px] font-bold ${
+                            isSelected
+                              ? 'bg-white/20 text-white'
+                              : proc.count > 0
+                              ? `${theme.bgClass} ${theme.colorClass}`
+                              : 'bg-slate-100 text-slate-400'
+                          }`}
+                        >
+                          {proc.count}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
       <DataTableToolbar
         searchQuery={search}
         onSearchChange={setSearch}
@@ -427,6 +546,7 @@ export function AppointmentsPage() {
               format,
               ...(search ? { search } : {}),
               source: filterSource,
+              ...(filterCategory !== 'all' ? { category: filterCategory } : {}),
               procedure: filterProcedure,
               doctor: filterDoctor,
               date: filterDate,
@@ -460,7 +580,10 @@ export function AppointmentsPage() {
             </select>
             <select
               value={filterProcedure}
-              onChange={e => setFilterProcedure(e.target.value)}
+              onChange={e => {
+                setFilterProcedure(e.target.value)
+                setFilterCategory('all')
+              }}
               className="flex h-9 w-[190px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
             >
               <option value="all-procedures">All Procedures</option>

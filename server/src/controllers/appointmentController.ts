@@ -293,12 +293,19 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
     }
   }
 
-  // Procedure filter
+  // Category filter (optional, e.g., when clicking a procedure chip inside a specific specialty card)
+  const categoryFilter = String(query.category || '').trim().toLowerCase();
+  if (categoryFilter && categoryFilter !== 'all') {
+    filtered = filtered.filter(u => (u.procedureCategory || '').toLowerCase() === categoryFilter);
+  }
+
+  // Procedure filter (exact match on base procedure name without tooth tags)
   if (procedure && procedure !== 'all-procedures' && procedure !== 'all') {
-    filtered = filtered.filter(u =>
-      u.procedureName.toLowerCase().includes(procedure) ||
-      u.type.toLowerCase().includes(procedure)
-    );
+    filtered = filtered.filter(u => {
+      const cleanProc = (u.procedureName || '').replace(/\s*\(#.*?\)\s*$/, '').trim().toLowerCase();
+      const typeLower = (u.type || '').trim().toLowerCase();
+      return cleanProc === procedure || typeLower === procedure;
+    });
   }
 
   // Status filter
@@ -378,6 +385,102 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
   return filtered;
 }
 
+export interface AppointmentCategoryProcedureCount {
+  name: string;
+  count: number;
+}
+
+export interface AppointmentCategorySummary {
+  category: 'Endodontics' | 'Orthodontics' | 'Surgery' | 'Prosthodontics';
+  total: number;
+  procedures: AppointmentCategoryProcedureCount[];
+}
+
+const DASHBOARD_CARD_CATEGORIES = [
+  'Endodontics',
+  'Orthodontics',
+  'Surgery',
+  'Prosthodontics'
+] as const;
+
+type DashboardCardCategory = typeof DASHBOARD_CARD_CATEGORIES[number];
+
+function resolveDirectBookingCategory(procText: string): DashboardCardCategory | null {
+  const t = procText.toLowerCase();
+  if (/\b(re\s*-?\s*rct|rct|root\s*canal|apicoectomy|post\s*&?\s*core|permanent\s*filling|endo)\b/.test(t)) {
+    return 'Endodontics';
+  }
+  if (/\b(ortho|orthodontic|orthodontics|invisalign|braces|aligner)\b/.test(t) || /(fixed|removable)\s+appliance/.test(t)) {
+    return 'Orthodontics';
+  }
+  if (/\b(implant|impaction|frenectomy|ankyloglossia|fixation|splinting|soft\s*tissue\s*removal|surgery)\b/.test(t)) {
+    return 'Surgery';
+  }
+  if (/\b(complete\s*denture|fixed\s*partial\s*denture|removable\s*partial\s*denture|denture|prostho)\b/.test(t)) {
+    return 'Prosthodontics';
+  }
+  return null;
+}
+
+async function buildAppointmentCategorySummary(records: UnifiedAppointmentItem[]): Promise<AppointmentCategorySummary[]> {
+  const catalogItems = await prisma.treatmentCatalog.findMany({
+    where: {
+      category: { in: [...DASHBOARD_CARD_CATEGORIES] },
+      isActive: true
+    },
+    select: { category: true, name: true },
+    orderBy: { name: 'asc' }
+  });
+
+  const summaryMap = new Map<DashboardCardCategory, { total: number; procMap: Map<string, number> }>();
+  for (const cat of DASHBOARD_CARD_CATEGORIES) {
+    summaryMap.set(cat, { total: 0, procMap: new Map<string, number>() });
+  }
+
+  for (const item of catalogItems) {
+    const bucket = summaryMap.get(item.category as DashboardCardCategory);
+    if (bucket && !bucket.procMap.has(item.name)) {
+      bucket.procMap.set(item.name, 0);
+    }
+  }
+
+  for (const rec of records) {
+    const cleanProc = (rec.procedureName || rec.type || '').replace(/\s*\(#.*?\)\s*$/, '').trim();
+    if (!cleanProc) continue;
+
+    let matchedCat: DashboardCardCategory | null = null;
+    if (rec.procedureCategory && (DASHBOARD_CARD_CATEGORIES as readonly string[]).includes(rec.procedureCategory)) {
+      matchedCat = rec.procedureCategory as DashboardCardCategory;
+    } else {
+      matchedCat = resolveDirectBookingCategory(`${cleanProc} ${rec.type || ''}`);
+    }
+
+    if (!matchedCat) continue;
+    const bucket = summaryMap.get(matchedCat)!;
+
+    // Strictly match procedures defined in the Treatment Catalog (never invent ad-hoc chips like "Ortho Review")
+    const targetKey = Array.from(bucket.procMap.keys()).find(
+      k => k.toLowerCase() === cleanProc.toLowerCase()
+    );
+    if (!targetKey) continue;
+
+    bucket.total += 1;
+    bucket.procMap.set(targetKey, (bucket.procMap.get(targetKey) || 0) + 1);
+  }
+
+  return DASHBOARD_CARD_CATEGORIES.map((category) => {
+    const bucket = summaryMap.get(category)!;
+    const procedures = Array.from(bucket.procMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return {
+      category,
+      total: bucket.total,
+      procedures
+    };
+  });
+}
+
 export const getAppointments = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const isAll = req.query.all === 'true' || req.query.limit === 'all' || (!req.query.page && !req.query.limit);
@@ -391,7 +494,22 @@ export const getAppointments = async (req: Request, res: Response, next: NextFun
       query.doctor = (req.user as any).staffId || (req.user as any).username;
     }
 
-    const allRecords = await buildUnifiedAppointments(query);
+    const rawCategory = String(query.category || '').trim().toLowerCase();
+    const rawProcedure = String(query.procedure || '').trim().toLowerCase();
+    const baseRecords = await buildUnifiedAppointments({ ...query, category: 'all', procedure: 'all-procedures' });
+    const allRecords = baseRecords.filter(u => {
+      if (rawCategory && rawCategory !== 'all') {
+        if ((u.procedureCategory || '').toLowerCase() !== rawCategory) return false;
+      }
+      if (rawProcedure && rawProcedure !== 'all-procedures' && rawProcedure !== 'all') {
+        const cleanProc = (u.procedureName || '').replace(/\s*\(#.*?\)\s*$/, '').trim().toLowerCase();
+        const typeLower = (u.type || '').trim().toLowerCase();
+        if (cleanProc !== rawProcedure && typeLower !== rawProcedure) return false;
+      }
+      return true;
+    });
+
+    const categorySummary = await buildAppointmentCategorySummary(baseRecords);
     const totalRecords = allRecords.length;
 
     const paginated = skip !== undefined && limit !== undefined
@@ -400,6 +518,7 @@ export const getAppointments = async (req: Request, res: Response, next: NextFun
 
     return res.json({
       data: paginated,
+      categorySummary,
       meta: {
         currentPage: page,
         pageSize: limit ?? totalRecords,
