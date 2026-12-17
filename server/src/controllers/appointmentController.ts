@@ -18,6 +18,7 @@ export interface UnifiedAppointmentItem {
   time: string;
   type: string;
   procedureName: string;
+  procedureCategory?: string | null;
   sittingInfo: string | null;
   sittingNumber?: number;
   totalSittings?: number;
@@ -206,6 +207,7 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       time: a.time || '10:00 AM',
       type: a.type || 'Consultation',
       procedureName: a.type || 'Consultation',
+      procedureCategory: null,
       sittingInfo: null,
       status: computedStatus,
       notes: a.notes || '',
@@ -268,6 +270,7 @@ async function buildUnifiedAppointments(query: any): Promise<UnifiedAppointmentI
       time: timeStr,
       type: procName,
       procedureName: `${procName}${teethTag}`,
+      procedureCategory: s.treatmentPlanItem?.catalogItem?.category || null,
       sittingInfo: sittingLabel,
       sittingNumber: s.sittingNumber,
       totalSittings,
@@ -403,6 +406,68 @@ export const getAppointments = async (req: Request, res: Response, next: NextFun
         totalRecords,
         totalPages: limit ? Math.ceil(totalRecords / limit) : 1
       }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+function classifyOrthoOrRctAlert(item: UnifiedAppointmentItem): 'ORTHO' | 'RCT' | null {
+  const procOrType = `${item.procedureName || ''} ${item.type || ''}`;
+  const fullText = `${procOrType} ${item.notes || ''}`;
+
+  if (/\b(re\s*-?\s*rct|rct|root\s*canal)\b/i.test(fullText)) {
+    return 'RCT';
+  }
+  if (
+    item.procedureCategory === 'Orthodontics' ||
+    /\b(ortho|orthodontic|orthodontics|invisalign|braces|aligner)\b/i.test(fullText) ||
+    /(fixed|removable)\s+appliance/i.test(fullText)
+  ) {
+    return 'ORTHO';
+  }
+  return null;
+}
+
+export const getTodaySpecialtyAppointmentAlerts = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const windowDaysRaw = parseInt(String(req.query.days ?? '7'), 10);
+    const windowDays = !isNaN(windowDaysRaw) && windowDaysRaw >= 0 && windowDaysRaw <= 30 ? windowDaysRaw : 7;
+
+    const today = new Date();
+    const todayStr = today.toLocaleDateString('en-CA');
+    const endDate = new Date(today);
+    endDate.setDate(endDate.getDate() + windowDays);
+    const endDateStr = endDate.toLocaleDateString('en-CA');
+
+    const query: any = {
+      startDate: todayStr,
+      endDate: endDateStr,
+    };
+    if ((req.user as any)?.role === 'Duty Doctor') {
+      query.doctor = (req.user as any).staffId || (req.user as any).username;
+    }
+
+    const upcomingRecords = await buildUnifiedAppointments(query);
+    const todayMs = new Date(`${todayStr}T00:00:00.000Z`).getTime();
+
+    const alerts = upcomingRecords
+      .filter(item => !['Completed', 'Cancelled'].includes(item.status))
+      .map(item => {
+        const specialtyType = classifyOrthoOrRctAlert(item);
+        if (!specialtyType) return null;
+        const itemMs = item.date ? new Date(`${item.date}T00:00:00.000Z`).getTime() : todayMs;
+        const daysAhead = Math.max(0, Math.round((itemMs - todayMs) / 86400000));
+        return { ...item, specialtyType, daysAhead };
+      })
+      .filter(Boolean);
+
+    return res.json({
+      date: todayStr,
+      endDate: endDateStr,
+      windowDays,
+      count: alerts.length,
+      data: alerts
     });
   } catch (error) {
     next(error);

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2, Eye } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import type { ColumnDef, PaginationState } from '@tanstack/react-table'
@@ -51,6 +51,7 @@ export function AppointmentsPage() {
   const { currentUser } = useAuth()
   const { patients, visits, staff, addAppointment, updateAppointment, confirmAppointmentArrival } = useClinicContext()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
   const isDutyDoctor = currentUser?.role === 'Duty Doctor'
 
@@ -81,7 +82,10 @@ export function AppointmentsPage() {
   const [filterProcedure, setFilterProcedure] = useState('all-procedures')
   const [filterDoctor, setFilterDoctor] = useState<string>(defaultDoctorFilter)
   const todayStr = new Date().toLocaleDateString('en-CA')
-  const [filterDate, setFilterDate] = useState('all-dates')
+  const [filterDate, setFilterDate] = useState(() => {
+    const urlDate = searchParams.get('date')
+    return urlDate && ['today', 'tomorrow', 'next-7-days'].includes(urlDate) ? urlDate : 'all-dates'
+  })
   const [customStartDate, setCustomStartDate] = useState(todayStr)
   const [customEndDate, setCustomEndDate] = useState(todayStr)
   const [catalogProcedures, setCatalogProcedures] = useState<string[]>([])

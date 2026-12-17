@@ -4,6 +4,7 @@ import { Sidebar } from "./sidebar"
 import { Topbar } from "./topbar"
 import { cn } from "../../lib/utils"
 import { LowStockAlertModal } from "../inventory/LowStockAlertModal"
+import { OrthoRctAppointmentAlertModal } from "../appointments/OrthoRctAppointmentAlertModal"
 
 export function AppShell() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
@@ -31,6 +32,7 @@ export function AppShell() {
 
         {/* Global Operational Alerts */}
         <LowStockAlertModal />
+        <OrthoRctAppointmentAlertModal />
       </div>
     </div>
   )

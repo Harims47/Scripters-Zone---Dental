@@ -4,6 +4,7 @@ import { validateRequest } from '../middleware/validateRequest';
 import { createAppointmentSchema, updateAppointmentSchema } from '../schemas/appointmentSchema';
 import {
   getAppointments,
+  getTodaySpecialtyAppointmentAlerts,
   getAppointmentById,
   createAppointment,
   updateAppointment,
@@ -16,6 +17,7 @@ router.use(requireAuth);
 
 // Enabled for Head Doctor, Duty Doctor, and Receptionist
 router.get('/export', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), exportAppointments);
+router.get('/today-specialty-alerts', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getTodaySpecialtyAppointmentAlerts);
 router.get('/', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getAppointments);
 router.get('/:id', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), getAppointmentById);
 router.post('/', requireRole('Head Doctor', 'Duty Doctor', 'Receptionist'), validateRequest(createAppointmentSchema), createAppointment);
