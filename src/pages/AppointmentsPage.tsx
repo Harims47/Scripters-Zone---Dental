@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2, Eye, Stethoscope, Smile, Scissors, Crown } from 'lucide-react'
-import { DataTable } from '../components/data-table/data-table'
-import type { ColumnDef, PaginationState } from '@tanstack/react-table'
+import { Search, Calendar as CalendarIcon, Clock, XCircle, FileText, CheckCircle2, Eye, Stethoscope, Smile, Scissors, Crown, Phone, X } from 'lucide-react'
+import { getCoreRowModel, useReactTable, type PaginationState } from '@tanstack/react-table'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { DataTableToolbar } from '../components/data-table/data-table-toolbar'
 import { DataTableEmpty } from '../components/data-table/data-table'
+import { DataTablePagination } from '../components/data-table/data-table-pagination'
 import { Badge } from '../components/ui/badge'
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog'
@@ -39,6 +39,7 @@ interface AppointmentRow {
   doctorName?: string
   type: string
   procedureName: string
+  procedureCategory?: string | null
   sittingInfo: string | null
   status: AppointmentStatus | string
   notes: string
@@ -114,18 +115,13 @@ export function AppointmentsPage() {
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [filterSource, setFilterSource] = useState<'all' | 'direct' | 'sitting'>('all')
   const [filterCategory, setFilterCategory] = useState('all')
   const [filterProcedure, setFilterProcedure] = useState('all-procedures')
   const [filterDoctor, setFilterDoctor] = useState<string>(defaultDoctorFilter)
-  const todayStr = new Date().toLocaleDateString('en-CA')
   const [filterDate, setFilterDate] = useState(() => {
     const urlDate = searchParams.get('date')
     return urlDate && ['today', 'tomorrow', 'next-7-days'].includes(urlDate) ? urlDate : 'all-dates'
   })
-  const [customStartDate, setCustomStartDate] = useState(todayStr)
-  const [customEndDate, setCustomEndDate] = useState(todayStr)
-  const [catalogProcedures, setCatalogProcedures] = useState<string[]>([])
 
   // Auto-prefill doctor filter for Duty Doctor once resolved
   useEffect(() => {
@@ -141,62 +137,19 @@ export function AppointmentsPage() {
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
 
   useEffect(() => {
-    api.get<any[]>('/api/treatments/catalog').then(res => {
-      if (Array.isArray(res)) {
-        const names = Array.from(new Set(res.map((r: any) => r.name).filter(Boolean))).sort() as string[]
-        setCatalogProcedures(names)
-      }
-    }).catch(console.error)
-  }, [])
-
-  const availableProcedures = useMemo(() => {
-    const set = new Set(catalogProcedures)
-    data.forEach(d => {
-      if (d.procedureName) {
-        const clean = d.procedureName.replace(/\s*\(#.*?\)\s*/, '').trim()
-        if (clean) set.add(clean)
-      }
-      if (d.type) set.add(d.type)
-    })
-    return Array.from(set).sort()
-  }, [catalogProcedures, data])
-
-  const availableDoctors = useMemo(() => {
-    const map = new Map<string, string>();
-    (staff || []).filter((s: any) => ['Head Doctor', 'Duty Doctor'].includes(s.role)).forEach((s: any) => {
-      map.set(s.id, s.name);
-    });
-    data.forEach((d) => {
-      if (d.doctorId && d.doctorName && d.doctorName !== 'Unassigned Doctor') {
-        map.set(d.doctorId, d.doctorName);
-      }
-    });
-    // Ensure current doctor is included in availableDoctors list
-    if (myDoctorId && (currentUser?.name || currentUser?.staff?.name)) {
-      if (!map.has(myDoctorId)) {
-        map.set(myDoctorId, currentUser.name || currentUser.staff?.name || 'My Profile');
-      }
-    }
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [staff, data, myDoctorId, currentUser])
-
-  useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300)
     return () => clearTimeout(timer)
   }, [search])
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }))
-  }, [debouncedSearch, filterSource, filterCategory, filterProcedure, filterDoctor, filterDate, customStartDate, customEndDate])
+  }, [debouncedSearch, filterCategory, filterProcedure, filterDoctor, filterDate])
 
-  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fSource: string, fCategory: string, fProcedure: string, fDate: string, fDoctor: string, fStart?: string, fEnd?: string) => {
+  const fetchAppointments = useCallback(async (page: number, limit: number, query: string, fCategory: string, fProcedure: string, fDate: string, fDoctor: string) => {
     setIsLoading(true)
     try {
-      const dateParams = fDate === 'custom'
-        ? `&startDate=${encodeURIComponent(fStart || '')}&endDate=${encodeURIComponent(fEnd || '')}`
-        : ''
       const catParam = fCategory && fCategory !== 'all' ? `&category=${encodeURIComponent(fCategory)}` : ''
-      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=${fSource}${catParam}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}&doctor=${encodeURIComponent(fDoctor)}${dateParams}`)
+      const res = await api.get<PaginatedResponse<any>>(`/api/appointments?page=${page}&limit=${limit}&search=${encodeURIComponent(query)}&source=all${catParam}&procedure=${encodeURIComponent(fProcedure)}&date=${fDate}&doctor=${encodeURIComponent(fDoctor)}`)
       const payload = res as any
       if (payload.data && payload.meta) {
         const mappedData: AppointmentRow[] = payload.data.map((a: any) => ({
@@ -212,6 +165,7 @@ export function AppointmentsPage() {
           doctorName: a.doctorName || '',
           type: a.type || 'Consultation',
           procedureName: a.procedureName || a.type || 'Consultation',
+          procedureCategory: a.procedureCategory || null,
           sittingInfo: a.sittingInfo || null,
           status: a.status as AppointmentStatus,
           notes: a.notes || '',
@@ -230,8 +184,8 @@ export function AppointmentsPage() {
   }, [])
 
   useEffect(() => {
-    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterSource, filterCategory, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate)
-  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterSource, filterCategory, filterProcedure, filterDate, filterDoctor, customStartDate, customEndDate, fetchAppointments])
+    fetchAppointments(pagination.pageIndex + 1, pagination.pageSize, debouncedSearch, filterCategory, filterProcedure, filterDate, filterDoctor)
+  }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, filterCategory, filterProcedure, filterDate, filterDoctor, fetchAppointments])
 
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -329,110 +283,16 @@ export function AppointmentsPage() {
     }
   }
 
-  const columns: ColumnDef<AppointmentRow>[] = [
-    {
-      header: "Patient",
-      accessorKey: "patientName",
-      cell: ({ row }) => (
-        <div>
-          <span className="font-semibold text-slate-900 block">{row.original.patientName}</span>
-          {row.original.patientPhone && row.original.patientPhone !== '-' && (
-            <span className="text-xs text-slate-500 font-normal">{row.original.patientPhone}</span>
-          )}
-        </div>
-      )
-    },
-    {
-      header: "Date",
-      accessorKey: "date",
-      cell: ({ row }) => {
-        const isSitting = row.original.source === 'CLINICAL_SITTING';
-        const cleanDate = (row.original.date || '').split('T')[0].split(' ')[0];
-        const displayTime = (!isSitting && row.original.time && row.original.time.trim() !== '' && row.original.time !== '-')
-          ? row.original.time
-          : null;
-        if (!cleanDate) {
-          return (
-            <div>
-              <div className="text-slate-400 font-medium">—</div>
-              <div className="text-[11px] text-slate-400">Date not fixed</div>
-            </div>
-          );
-        }
-        return (
-          <div>
-            <div className="text-slate-900 font-medium">{formatDateDMY(cleanDate)}</div>
-            {displayTime && (
-              <div className="text-xs text-slate-500">{displayTime}</div>
-            )}
-          </div>
-        );
-      }
-    },
-    {
-      header: "Doctor",
-      accessorKey: "doctorId",
-      cell: ({ row }) => {
-        const doc = (staff || []).find((d: any) => d.id === row.original.doctorId);
-        const name = (row.original.doctorName && !['Attending Doctor', 'Assigned Doctor'].includes(row.original.doctorName))
-          ? row.original.doctorName
-          : doc?.name || row.original.doctorName || 'Unassigned Doctor';
-        return (
-          <span className="text-sm font-medium text-slate-700">{name}</span>
-        );
-      }
-    },
-    {
-      header: "Procedure",
-      accessorKey: "procedureName",
-      cell: ({ row }) => (
-        <div>
-          <span className="text-slate-800 font-medium block">{row.original.procedureName || row.original.type}</span>
-          {row.original.sittingInfo && (
-            <Badge variant="outline" className="mt-1 bg-amber-50 text-amber-700 border-amber-200 text-[11px] py-0 px-1.5 font-normal">
-              {row.original.sittingInfo}
-            </Badge>
-          )}
-        </div>
-      )
-    },
-    {
-      header: "Status",
-      accessorKey: "status",
-      cell: ({ row }) => {
-        const hasActiveVisit = visits.some(v => v.patientId === row.original.patientId && ['IN_PROGRESS', 'WAITING', 'READY_FOR_PAYMENT'].includes(v.status));
-        if (hasActiveVisit && ['Scheduled'].includes(row.original.status)) {
-          return <Badge variant="statusActive">In Clinic</Badge>
-        }
-        return getAppointmentStatusBadge(row.original.status as AppointmentStatus)
-      }
-    },
-    {
-      id: "actions",
-      header: () => <div className="text-right">Actions</div>,
-      cell: ({ row }) => (
-        <div className="flex items-center justify-end gap-1.5">
-          {row.original.patientId ? (
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 rounded-lg text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-              onClick={(e) => {
-                e.stopPropagation();
-                setHistoryPatientId(row.original.patientId);
-              }}
-              title="View Complete Patient History & Treatment Progress"
-              aria-label="View patient history"
-            >
-              <Eye className="w-4 h-4" />
-            </Button>
-          ) : (
-            <span className="text-slate-300 text-xs">—</span>
-          )}
-        </div>
-      )
-    }
-  ]
+  const paginationColumns = useMemo(() => [], [])
+  const cardsTable = useReactTable({
+    data,
+    columns: paginationColumns,
+    pageCount: meta.totalPages || 1,
+    manualPagination: true,
+    state: { pagination },
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+  })
 
   // Derived for drawer header
   const isEditing = drawerMode === 'edit'
@@ -545,126 +405,176 @@ export function AppointmentsPage() {
             const query = new URLSearchParams({
               format,
               ...(search ? { search } : {}),
-              source: filterSource,
+              source: 'all',
               ...(filterCategory !== 'all' ? { category: filterCategory } : {}),
               procedure: filterProcedure,
               doctor: filterDoctor,
-              date: filterDate,
-              ...(filterDate === 'custom' ? { startDate: customStartDate, endDate: customEndDate } : {})
+              date: filterDate
             }).toString();
             api.download(`/api/appointments/export?${query}`, `appointments_export.${format}`);
           }
         }}
         filterSlot={
-          <>
-            <select
-              value={filterSource}
-              onChange={e => setFilterSource(e.target.value as any)}
-              className="flex h-9 w-[160px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
-            >
-              <option value="all">All Sources</option>
-              <option value="direct">Direct Bookings</option>
-              <option value="sitting">Consulting Sittings</option>
-            </select>
-            <select
-              value={filterDoctor}
-              onChange={e => setFilterDoctor(e.target.value)}
-              className="flex h-9 w-[190px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
-            >
-              <option value="all-doctors">All Doctors</option>
-              {availableDoctors.map((doc) => (
-                <option key={doc.id} value={doc.id}>
-                  {doc.name}{doc.id === myDoctorId ? ' (Me)' : ''}
-                </option>
-              ))}
-            </select>
-            <select
-              value={filterProcedure}
-              onChange={e => {
-                setFilterProcedure(e.target.value)
-                setFilterCategory('all')
-              }}
-              className="flex h-9 w-[190px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
-            >
-              <option value="all-procedures">All Procedures</option>
-              {availableProcedures.map((proc) => (
-                <option key={proc} value={proc}>{proc}</option>
-              ))}
-            </select>
-            <select
-              value={filterDate}
-              onChange={e => setFilterDate(e.target.value)}
-              className="flex h-9 w-[140px] items-center justify-between rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 font-medium text-slate-700"
-            >
-              <option value="all-dates">All Dates</option>
-              <option value="today">Today</option>
-              <option value="tomorrow">Tomorrow</option>
-              <option value="next-7-days">Next 7 Days</option>
-              <option value="custom">Custom Date</option>
-            </select>
-            {filterDate === 'custom' && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <input
-                  type="date"
-                  value={customStartDate}
-                  onChange={e => {
-                    const nextStart = e.target.value
-                    setCustomStartDate(nextStart)
-                    if (!customEndDate || customEndDate === customStartDate || customEndDate < nextStart) {
-                      setCustomEndDate(nextStart)
-                    }
+          (filterProcedure !== 'all-procedures' || filterDate !== 'all-dates') ? (
+            <div className="flex items-center gap-2 flex-wrap">
+              {filterProcedure !== 'all-procedures' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterProcedure('all-procedures')
+                    setFilterCategory('all')
                   }}
-                  aria-label="Custom start date"
-                  className="h-9 rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-2.5 text-sm shadow-sm font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-                <span className="text-xs text-slate-400 font-medium">to</span>
-                <input
-                  type="date"
-                  value={customEndDate}
-                  min={customStartDate}
-                  onChange={e => setCustomEndDate(e.target.value)}
-                  aria-label="Custom end date"
-                  className="h-9 rounded-md border border-input bg-slate-50/50 hover:bg-slate-50 px-2.5 text-sm shadow-sm font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-              </div>
-            )}
-          </>
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-xs font-semibold hover:bg-teal-100 cursor-pointer"
+                >
+                  <span>{filterCategory !== 'all' ? `${filterCategory}: ` : ''}{filterProcedure}</span>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {filterDate !== 'all-dates' && (
+                <button
+                  type="button"
+                  onClick={() => setFilterDate('all-dates')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-xs font-semibold hover:bg-indigo-100 cursor-pointer"
+                >
+                  <span>{filterDate === 'next-7-days' ? 'Next 7 Days' : filterDate === 'today' ? 'Today' : filterDate}</span>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ) : undefined
         }
       />
 
-      {/* Data Table */}
-      <div className="bg-white rounded-2xl border border-slate-100/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] overflow-hidden flex-1 w-full min-w-0">
-        <DataTable
-          columns={columns}
-          data={data}
-          loading={isLoading}
-          manualPagination={true}
-          pageCount={meta.totalPages}
-          totalRecords={meta.totalRecords}
-          state={{ pagination }}
-          onStateChange={(updater: any) => {
-            if (typeof updater === 'function') {
-              setPagination(updater(pagination));
-            } else if (updater.pagination) {
-              setPagination(updater.pagination);
-            }
-          }}
-          emptyState={
-            search !== '' ? (
-              <DataTableEmpty
-                icon={Search}
-                title="No appointments found"
-                description={`There are no appointments matching "${search}".`}
-              />
-            ) : (
-              <DataTableEmpty
-                icon={CalendarIcon}
-                title="No appointments yet"
-                description="No appointments scheduled for this period."
-              />
-            )
-          }
-        />
+      {/* Alert-Style Appointment Cards */}
+      <div className="bg-white rounded-2xl border border-slate-100/60 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] overflow-hidden flex-1 w-full min-w-0 flex flex-col">
+        {isLoading ? (
+          <div className="p-12 text-center text-sm text-slate-400">Loading appointments...</div>
+        ) : data.length === 0 ? (
+          search !== '' ? (
+            <DataTableEmpty
+              icon={Search}
+              title="No appointments found"
+              description={`There are no appointments matching "${search}".`}
+            />
+          ) : (
+            <DataTableEmpty
+              icon={CalendarIcon}
+              title="No appointments yet"
+              description="No appointments scheduled for this period."
+            />
+          )
+        ) : (
+          <div className="p-4 space-y-3 flex-1">
+            {data.map((row) => {
+              const doc = (staff || []).find((d: any) => d.id === row.doctorId)
+              const doctorDisplayName =
+                row.doctorName && !['Attending Doctor', 'Assigned Doctor'].includes(row.doctorName)
+                  ? row.doctorName
+                  : doc?.name || row.doctorName || 'Unassigned Doctor'
+
+              const cleanDate = (row.date || '').split('T')[0].split(' ')[0]
+              const hasActiveVisit = visits.some(
+                v => v.patientId === row.patientId && ['IN_PROGRESS', 'WAITING', 'READY_FOR_PAYMENT'].includes(v.status)
+              )
+              const statusBadge =
+                hasActiveVisit && row.status === 'Scheduled'
+                  ? <Badge variant="statusActive">In Clinic</Badge>
+                  : getAppointmentStatusBadge(row.status as AppointmentStatus)
+
+              const categoryLabel = row.procedureCategory
+                ? (row.procedureCategory === 'Orthodontics' ? 'Ortho' : row.procedureCategory)
+                : null
+
+              const categoryBadgeClass =
+                row.procedureCategory === 'Orthodontics'
+                  ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                  : row.procedureCategory === 'Endodontics'
+                  ? 'bg-teal-100 text-teal-800 border-teal-200'
+                  : row.procedureCategory === 'Surgery'
+                  ? 'bg-amber-100 text-amber-800 border-amber-200'
+                  : row.procedureCategory === 'Prosthodontics'
+                  ? 'bg-sky-100 text-sky-800 border-sky-200'
+                  : 'bg-slate-100 text-slate-700 border-slate-200'
+
+              return (
+                <div
+                  key={`${row.source}-${row.id}`}
+                  className="p-3.5 rounded-xl border border-slate-200/90 bg-slate-50/50 hover:bg-slate-50 transition-colors flex flex-col gap-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2 flex-wrap sm:flex-nowrap">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-slate-900 text-sm truncate">
+                          {row.patientName}
+                        </span>
+                        {categoryLabel && (
+                          <Badge className={`${categoryBadgeClass} border text-[10px] font-bold px-2 py-0`}>
+                            {categoryLabel}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] text-slate-500 mt-0.5 flex-wrap">
+                        {row.patientPhone && row.patientPhone !== '-' && (
+                          <span className="inline-flex items-center gap-1 font-medium">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            {row.patientPhone}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1">
+                          <Stethoscope className="w-3 h-3 text-slate-400" />
+                          {doctorDisplayName}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                      {cleanDate ? (
+                        <Badge className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                          {formatDateDMY(cleanDate)}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="bg-slate-50 text-slate-400 border-slate-200 text-[10px] font-medium">
+                          Date not fixed
+                        </Badge>
+                      )}
+                      {statusBadge}
+                      {row.patientId && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 rounded-lg text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setHistoryPatientId(row.patientId)
+                          }}
+                          title="View Complete Patient History & Treatment Progress"
+                          aria-label="View patient history"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 text-xs">
+                    <div className="font-semibold text-slate-700 truncate">
+                      {row.procedureName || row.type}
+                      {row.sittingInfo && (
+                        <span className="ml-1.5 font-medium text-indigo-700">({row.sittingInfo})</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {meta.totalRecords > 0 && (
+          <div className="px-4 border-t border-slate-100 bg-white">
+            <DataTablePagination table={cardsTable} totalRecords={meta.totalRecords} />
+          </div>
+        )}
       </div>
 
       {/* Appointment Modal */}
