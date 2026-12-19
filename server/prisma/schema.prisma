@@ -756,6 +756,19 @@ model SystemErrorLog {
   @@index([country])
 }
 
+model ClinicSettings {
+  id        String   @id @default("default")
+  name      String
+  address   String?  @db.Text
+  city      String?
+  pin       String?
+  phone     String?
+  email     String?
+  language  String?  @default("English")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 
 
 

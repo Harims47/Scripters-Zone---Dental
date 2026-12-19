@@ -122,7 +122,27 @@ export const resolveSignaturePath = (): string | null => {
  */
 export const getClinicBranding = (overrides?: Partial<ClinicBranding>): ClinicBranding => {
   const base = getCanonicalClinicConfig();
-  const rawAddress = overrides?.address !== undefined ? (overrides.address?.trim() || undefined) : base.address;
+  let rawAddress = overrides?.address !== undefined ? (overrides.address?.trim() || undefined) : base.address;
+
+  if (overrides?.address === undefined && rawAddress) {
+    let composed = rawAddress.replace(/,\s*,/g, ',').replace(/,\s*$/, '').trim();
+    const city = base.city?.trim();
+    const pin = base.pin?.trim();
+    if (city) {
+      const lowerComposed = composed.toLowerCase();
+      const lowerCity = city.toLowerCase();
+      const cityBase = lowerCity.replace(/^go[pb]i/i, '');
+      const hasCity = lowerComposed.includes(lowerCity) || (cityBase.length > 3 && lowerComposed.includes(cityBase));
+      if (!hasCity) {
+        composed = `${composed}, ${city}`;
+      }
+    }
+    if (pin && !composed.includes(pin)) {
+      composed = `${composed} - ${pin}`;
+    }
+    rawAddress = composed;
+  }
+
   const sanitizedAddress = rawAddress
     ? rawAddress.replace(/,?\s*near\s+Government\s+Hospital,?\s*/gi, ', ').trim().replace(/^,\s*|,\s*$/g, '').replace(/,\s*,/g, ',')
     : undefined;

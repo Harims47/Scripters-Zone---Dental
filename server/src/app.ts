@@ -265,6 +265,13 @@ async function boot() {
   }
 
   try {
+    const { ensureClinicConfigLoaded } = await import('./config/clinicConfig');
+    await ensureClinicConfigLoaded();
+  } catch (err: any) {
+    console.warn('[ClinicConfig] Startup load notice:', err?.message || err);
+  }
+
+  try {
     const activeUploadsDir = getUploadsRootDir();
     console.log(`[FileStorage] Active uploads directory: ${activeUploadsDir}`);
     const copiedCount = syncLegacyUploadsToPrivateStorage();

@@ -529,6 +529,24 @@ export function syncDatabaseSchema(): Promise<void> {
     await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `isp` VARCHAR(191) NULL', 'SystemErrorLog.isp');
     await safeExecute('ALTER TABLE `SystemErrorLog` ADD COLUMN `userAgent` VARCHAR(512) NULL', 'SystemErrorLog.userAgent');
 
+    // 7c. Create ClinicSettings table so Clinic Profile persists across deploys/restarts in MySQL
+    await safeExecute(
+      `CREATE TABLE IF NOT EXISTS \`ClinicSettings\` (
+        \`id\` VARCHAR(191) NOT NULL DEFAULT 'default',
+        \`name\` VARCHAR(191) NOT NULL,
+        \`address\` TEXT NULL,
+        \`city\` VARCHAR(191) NULL,
+        \`pin\` VARCHAR(64) NULL,
+        \`phone\` VARCHAR(191) NULL,
+        \`email\` VARCHAR(191) NULL,
+        \`language\` VARCHAR(64) NULL DEFAULT 'English',
+        \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`)
+      ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+      'ClinicSettings table'
+    );
+
     // 7b. Optional StoredFile table only created when MySQL BLOB backup is explicitly enabled
     if (process.env.ENABLE_DB_FILE_BACKUP === 'true') {
       await safeExecute(

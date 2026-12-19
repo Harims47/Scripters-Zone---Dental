@@ -103,13 +103,7 @@ export function SettingsPage() {
       toast.success('Clinic profile updated successfully.')
     } catch (err: any) {
       console.error('Failed to save clinic profile to server:', err)
-      // Fallback: save locally
-      setClinic(editFormData)
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(editFormData))
-      } catch {}
-      setDrawerOpen(false)
-      toast.success('Clinic profile saved locally.')
+      toast.error(err?.message || 'Failed to save clinic profile to server. Please try again.')
     } finally {
       setIsSaving(false)
     }

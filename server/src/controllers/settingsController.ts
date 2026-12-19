@@ -1,15 +1,14 @@
 import { Request, Response } from 'express';
-import { getCanonicalClinicConfig, updateCanonicalClinicConfig } from '../config/clinicConfig';
+import { ensureClinicConfigLoaded, updateCanonicalClinicConfig } from '../config/clinicConfig';
 
 /**
  * Controller for retrieving and updating clinic profile settings.
- * Ensures all PDF documents (prescriptions, receipts, invoices, etc.)
- * stay synced with the clinic details configured in the Settings page.
+ * Persists changes to MySQL (`ClinicSettings`) and keeps PDF branding synced.
  */
 
 export const getClinicSettings = async (req: Request, res: Response) => {
   try {
-    const config = getCanonicalClinicConfig();
+    const config = await ensureClinicConfigLoaded();
     return res.status(200).json({
       success: true,
       data: config
@@ -31,7 +30,7 @@ export const updateClinicSettings = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Clinic phone number is required.' });
     }
 
-    const updated = updateCanonicalClinicConfig({
+    const updated = await updateCanonicalClinicConfig({
       name,
       phone,
       email,
