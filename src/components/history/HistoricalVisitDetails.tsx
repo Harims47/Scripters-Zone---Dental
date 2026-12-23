@@ -36,7 +36,9 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
   const consultation = consultations.find(c => c.visitId === visitId)
   const prescription = prescriptions.find(p => p.visitId === visitId)
   const dispensing = dispensings.find(d => d.visitId === visitId)
-  const visitPayments = payments.filter(p => p.visitId === visitId)
+  const contextVisitPayments = payments.filter(p => p.visitId === visitId)
+  const embeddedPayments = (visit as { payments?: typeof payments } | undefined)?.payments || []
+  const visitPayments = contextVisitPayments.length > 0 ? contextVisitPayments : embeddedPayments
   const doctor = staff?.find((d: any) => d.id === visit?.doctorId)
   const appointment = appointments?.find(a => a.id === visit?.appointmentId)
 

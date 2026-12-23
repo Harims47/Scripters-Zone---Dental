@@ -53,7 +53,10 @@ interface ClinicContextType {
 const ClinicContext = createContext<ClinicContextType | null>(null)
 
 export function ClinicProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, currentUser } = useAuth()
+  const canReadPayments = Boolean(
+    currentUser?.role && ['Head Doctor', 'Receptionist'].includes(currentUser.role)
+  )
   
   const [patients, setPatients] = React.useState<Patient[]>([])
   const [appointments, setAppointments] = React.useState<Appointment[]>([])
@@ -202,16 +205,20 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   React.useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && currentUser) {
       reloadInventory()
-      api.get<Payment[]>('/api/payments?limit=200').then(res => setPayments((res as any).data || res)).catch(console.error)
+      if (canReadPayments) {
+        api.get<Payment[]>('/api/payments?limit=200').then(res => setPayments((res as any).data || res)).catch(console.error)
+      } else {
+        setPayments([])
+      }
       reloadStaff()
     } else {
       setMedicines([])
       setPayments([])
       setStaff([])
     }
-  }, [isAuthenticated, reloadStaff, reloadInventory])
+  }, [isAuthenticated, currentUser, canReadPayments, reloadStaff, reloadInventory])
 
   // Real-time synchronization heartbeat across clinic systems (System A <-> System B)
   React.useEffect(() => {
