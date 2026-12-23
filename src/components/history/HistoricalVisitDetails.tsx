@@ -3,18 +3,18 @@ import { formatDateDMY, formatDateTimeDMY } from '../../lib/dateFormat'
 import { useClinicContext } from '../../context/ClinicContext'
 import { useAuth } from '../../context/AuthContext'
 import { Button } from '../ui/button'
-import { 
-  FileText, 
-  Loader2, 
-  Check, 
-  Eye, 
-  Download, 
-  Image as ImageIcon, 
-  Calendar, 
-  Clock, 
-  User, 
-  Stethoscope, 
-  Layers, 
+import {
+  FileText,
+  Loader2,
+  Check,
+  Eye,
+  Download,
+  Image as ImageIcon,
+  Calendar,
+  Clock,
+  User,
+  Stethoscope,
+  Layers,
   Receipt,
   CreditCard,
   Pill
@@ -128,7 +128,7 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
         const errData = await response.json().catch(() => ({}))
         throw new Error(errData.error || `Failed to print ${type}`)
       }
-      
+
       const blob = await response.blob()
       const url = window.URL.createObjectURL(blob)
       window.open(url, '_blank')
@@ -192,14 +192,13 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-center">
-          <Badge 
-            className={`px-3 py-1 text-xs font-bold uppercase tracking-wider ${
-              visit.status === 'COMPLETED' 
-                ? 'bg-emerald-100 text-emerald-800 border-emerald-300' 
-                : visit.status === 'CANCELLED'
-                  ? 'bg-rose-100 text-rose-800 border-rose-300'
-                  : 'bg-amber-100 text-amber-800 border-amber-300'
-            }`}
+          <Badge
+            className={`px-3 py-1 text-xs font-bold uppercase tracking-wider ${visit.status === 'COMPLETED'
+              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+              : visit.status === 'CANCELLED'
+                ? 'bg-rose-100 text-rose-800 border-rose-300'
+                : 'bg-amber-100 text-amber-800 border-amber-300'
+              }`}
           >
             {visit.status}
           </Badge>
@@ -304,11 +303,10 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                   variant="outline"
                   size="sm"
                   onClick={() => setShowAllPatientImages(!showAllPatientImages)}
-                  className={`h-7 text-xs px-2.5 transition-colors ${
-                    showAllPatientImages 
-                      ? 'bg-purple-100 border-purple-300 text-purple-900 font-semibold' 
-                      : 'bg-white text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`h-7 text-xs px-2.5 transition-colors ${showAllPatientImages
+                    ? 'bg-purple-100 border-purple-300 text-purple-900 font-semibold'
+                    : 'bg-white text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   {showAllPatientImages ? `Showing All Scans (${dentalImages.length})` : `Show All Patient Scans (${dentalImages.length})`}
                 </Button>
@@ -319,33 +317,30 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                 <button
                   type="button"
                   onClick={() => setImageFilter('ALL')}
-                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${
-                    imageFilter === 'ALL'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${imageFilter === 'ALL'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   All ({effectiveImages.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setImageFilter('OPG')}
-                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${
-                    imageFilter === 'OPG'
-                      ? 'bg-white text-purple-900 shadow-xs'
-                      : 'text-slate-600 hover:text-purple-700'
-                  }`}
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${imageFilter === 'OPG'
+                    ? 'bg-white text-purple-900 shadow-xs'
+                    : 'text-slate-600 hover:text-purple-700'
+                    }`}
                 >
                   OPG ({opgCount})
                 </button>
                 <button
                   type="button"
                   onClick={() => setImageFilter('RVG')}
-                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${
-                    imageFilter === 'RVG'
-                      ? 'bg-white text-teal-900 shadow-xs'
-                      : 'text-slate-600 hover:text-teal-700'
-                  }`}
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md transition-all ${imageFilter === 'RVG'
+                    ? 'bg-white text-teal-900 shadow-xs'
+                    : 'text-slate-600 hover:text-teal-700'
+                    }`}
                 >
                   RVG ({rvgCount})
                 </button>
@@ -371,9 +366,9 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                   {!showAllPatientImages && otherImages.length > 0 ? (
                     <span>
                       No radiographs were directly linked to this specific visit, but <strong>{otherImages.length} radiograph(s)</strong> are recorded in the patient&apos;s history.{' '}
-                      <button 
-                        type="button" 
-                        onClick={() => setShowAllPatientImages(true)} 
+                      <button
+                        type="button"
+                        onClick={() => setShowAllPatientImages(true)}
                         className="text-purple-600 font-bold hover:underline inline-flex items-center gap-0.5"
                       >
                         View all patient scans
@@ -429,11 +424,10 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                         {/* Badges in top-left */}
                         <div className="absolute top-2 left-2 flex items-center gap-1.5 flex-wrap max-w-[85%]">
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded shadow-xs ${
-                              img.type === 'OPG'
-                                ? 'bg-purple-900/90 text-purple-200 border border-purple-700/60'
-                                : 'bg-teal-900/90 text-teal-200 border border-teal-700/60'
-                            }`}
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded shadow-xs ${img.type === 'OPG'
+                              ? 'bg-purple-900/90 text-purple-200 border border-purple-700/60'
+                              : 'bg-teal-900/90 text-teal-200 border border-teal-700/60'
+                              }`}
                           >
                             {img.type}
                           </span>
@@ -567,12 +561,11 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                               <span className="font-bold text-slate-900 text-sm">
                                 {item.catalogItem?.name} {item.catalogItem?.variant ? `(${item.catalogItem.variant})` : ''}
                               </span>
-                              <Badge 
-                                className={`text-[10px] ${
-                                  item.status === 'Completed' 
-                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300' 
-                                    : 'bg-amber-100 text-amber-800 border-amber-200'
-                                }`}
+                              <Badge
+                                className={`text-[10px] ${item.status === 'Completed'
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-200'
+                                  }`}
                               >
                                 {item.status}
                               </Badge>
@@ -626,7 +619,7 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                 <FileText className="w-3.5 h-3.5 mr-1.5 text-indigo-500" /> Print Prescription
               </Button>
             </div>
-            
+
             <div className="p-4">
               {prescription.items.length > 0 ? (
                 <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
@@ -684,9 +677,8 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                 <FileText className="w-4 h-4 text-teal-600" />
                 Pharmacy Dispensing Status
               </span>
-              <Badge className={`text-xs ${
-                dispensing.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-              }`}>
+              <Badge className={`text-xs ${dispensing.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                }`}>
                 {dispensing.status}
               </Badge>
             </div>
@@ -712,9 +704,8 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
                             <td className="px-3 py-2.5 text-center text-slate-700">{item.prescribedQuantity}</td>
                             <td className="px-3 py-2.5 text-center font-bold text-emerald-600 bg-emerald-50/50">{item.dispensedQuantity}</td>
                             <td className="px-3 py-2.5 text-right">
-                              <Badge className={`text-[10px] ${
-                                isFullyDispensed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                              }`}>
+                              <Badge className={`text-[10px] ${isFullyDispensed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                                }`}>
                                 {isFullyDispensed ? 'Fulfilled' : 'Pending'}
                               </Badge>
                             </td>
@@ -834,12 +825,12 @@ export function HistoricalVisitDetails({ visitId, onViewHistory }: { visitId: st
         )}
 
       </div>
-      
+
       {/* Full Patient History Navigation Link */}
       {onViewHistory && (
         <div className="px-4 sm:px-6 pt-2">
-          <Button 
-            variant="outline" 
+          <Button
+            variant="outline"
             className="w-full text-indigo-600 border-indigo-200 hover:bg-indigo-50 font-semibold"
             onClick={onViewHistory}
           >
