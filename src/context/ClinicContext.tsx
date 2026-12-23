@@ -204,6 +204,69 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  const isLiveSyncInFlightRef = React.useRef(false)
+  const lastLiveSyncAtRef = React.useRef(0)
+
+  const refreshLiveOperations = React.useCallback(async (force = false) => {
+    if (typeof document !== 'undefined' && document.hidden) return
+    const now = Date.now()
+    if (isLiveSyncInFlightRef.current) return
+    if (!force && now - lastLiveSyncAtRef.current < 4000) return
+
+    isLiveSyncInFlightRef.current = true
+    lastLiveSyncAtRef.current = now
+    try {
+      const [queueRes, visitsRes] = await Promise.all([
+        api.get<QueueEntry[]>('/api/queue'),
+        api.get<any[]>('/api/visits')
+      ])
+
+      const newQueue = (queueRes as any).data || queueRes || []
+      const newVisits = (visitsRes as any).data || visitsRes || []
+
+      setQueue(newQueue)
+      setVisits(newVisits)
+
+      // Merge any embedded patient objects from visits & queue without re-downloading full /api/patients?limit=all
+      setPatients(prev => {
+        const patientMap = new Map<string, Patient>()
+        prev.forEach((p: Patient) => {
+          if (p && p.id) patientMap.set(p.id, p)
+        })
+        let addedOrUpdated = false
+        newVisits.forEach((v: any) => {
+          if (v?.patient?.id && !patientMap.has(v.patient.id)) {
+            patientMap.set(v.patient.id, v.patient)
+            addedOrUpdated = true
+          }
+        })
+        newQueue.forEach((q: any) => {
+          if (q?.visit?.patient?.id && !patientMap.has(q.visit.patient.id)) {
+            patientMap.set(q.visit.patient.id, q.visit.patient)
+            addedOrUpdated = true
+          }
+        })
+        return addedOrUpdated ? Array.from(patientMap.values()) : prev
+      })
+
+      const allConsultations: Consultation[] = []
+      const allPrescriptions: Prescription[] = []
+      const allDispensings: Dispensing[] = []
+      newVisits.forEach((v: any) => {
+        if (v.consultation) allConsultations.push(v.consultation)
+        if (v.prescription) allPrescriptions.push(v.prescription)
+        if (v.dispensing) allDispensings.push(v.dispensing)
+      })
+      setConsultations(allConsultations)
+      setPrescriptions(allPrescriptions)
+      setDispensings(allDispensings)
+    } catch (e) {
+      console.error('Failed to sync live clinic operations in ClinicContext', e)
+    } finally {
+      isLiveSyncInFlightRef.current = false
+    }
+  }, [])
+
   React.useEffect(() => {
     if (isAuthenticated && currentUser) {
       reloadInventory()
@@ -220,19 +283,17 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isAuthenticated, currentUser, canReadPayments, reloadStaff, reloadInventory])
 
-  // Real-time synchronization heartbeat across clinic systems (System A <-> System B)
+  // Lightweight live sync heartbeat (queue + visits only, every 10s when tab is active)
   React.useEffect(() => {
     if (!isAuthenticated) return;
 
-    // Heartbeat every 2.5 seconds
     const intervalTimer = setInterval(() => {
-      refreshClinicOperations();
-    }, 2500);
+      refreshLiveOperations();
+    }, 10000);
 
-    // Immediate sync on window focus or visibility change
     const handleSyncFocus = () => {
       if (!document.hidden) {
-        refreshClinicOperations();
+        refreshLiveOperations();
       }
     };
 
@@ -244,7 +305,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('focus', handleSyncFocus);
       document.removeEventListener('visibilitychange', handleSyncFocus);
     };
-  }, [isAuthenticated, refreshClinicOperations]);
+  }, [isAuthenticated, refreshLiveOperations]);
 
   // Remove old LocalStorage for migrated domains
   React.useEffect(() => {

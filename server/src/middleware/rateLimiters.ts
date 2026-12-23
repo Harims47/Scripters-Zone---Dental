@@ -22,9 +22,10 @@ function createRateLimiter(options: {
 }
 
 // General protection across all /api routes against automated floods and scanners
+// Sized generously so multiple clinic PCs/tabs sharing a single clinic Wi-Fi IP never hit 429
 export const apiLimiter = createRateLimiter({
   windowMs: 60 * 1000,
-  prodMax: 300,
+  prodMax: 1200,
   devMax: 3000,
   message: 'Too many requests, please slow down and try again shortly.',
   skip: (req) => req.path === '/health',
