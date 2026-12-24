@@ -234,30 +234,9 @@ export function ReceptionDeskPage() {
     };
   }, []);
 
-  // Real-time queue & doctor status sync on Reception Desk
+  // Initial fetch on mount; ongoing live queue & visit sync is handled by ClinicContext every 10s
   useEffect(() => {
-    // 1. Immediate fetch on mount so Reception Desk never shows stale data
     refreshClinicOperations();
-
-    // 2. Operational polling every 2.5 seconds
-    const timer = setInterval(() => {
-      refreshClinicOperations();
-    }, 2500);
-
-    // 3. Immediately refresh when user switches back to this tab/window
-    const handleFocus = () => {
-      if (!document.hidden) {
-        refreshClinicOperations();
-      }
-    };
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleFocus);
-
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleFocus);
-    };
   }, [refreshClinicOperations]);
 
   // Auto-prefill paymentAmount with current balance when drawer is open

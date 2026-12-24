@@ -68,20 +68,21 @@ export function QueuePage() {
     }
   }, [])
 
-  // Real-time queue sync on QueuePage
+  // Initial sync on mount; ongoing live queue sync is handled by ClinicContext every 10s
   useEffect(() => {
     refreshClinicOperations();
-    if (selectedDate !== todayStr) {
-      fetchDatedQueue(selectedDate);
-    }
+  }, [refreshClinicOperations]);
+
+  useEffect(() => {
+    if (selectedDate === todayStr) return;
+    fetchDatedQueue(selectedDate);
     const timer = setInterval(() => {
-      refreshClinicOperations();
-      if (selectedDate !== todayStr) {
+      if (!document.hidden) {
         fetchDatedQueue(selectedDate);
       }
-    }, 2500);
+    }, 15000);
     return () => clearInterval(timer);
-  }, [refreshClinicOperations, selectedDate, todayStr, fetchDatedQueue]);
+  }, [selectedDate, todayStr, fetchDatedQueue]);
 
   const activeQueueList = selectedDate === todayStr ? queue : datedQueue;
 
