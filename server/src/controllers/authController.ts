@@ -5,6 +5,17 @@ import { prisma } from '../db';
 import dotenv from 'dotenv';
 dotenv.config();
 import { JWT_SECRET } from '../config/authConfig';
+
+const SESSION_IDLE_MS = 30 * 60 * 1000; // 30 minutes idle timeout
+const SESSION_JWT_EXPIRES_IN = '30m';
+
+const getSessionCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const,
+  maxAge: SESSION_IDLE_MS
+});
+
 export const login = async (req: Request, res: Response) => {
   try {
     const { username, password } = req.body;
@@ -29,20 +40,15 @@ export const login = async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    // Create JWT
+    // Create JWT (30-minute sliding idle expiry)
     const token = jwt.sign(
       { id: user.id, username: user.username, role: user.role, staffId: user.staffId },
       JWT_SECRET,
-      { expiresIn: '1d' }
+      { expiresIn: SESSION_JWT_EXPIRES_IN }
     );
 
     // Set HTTP-only cookie
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60 * 1000 // 1 day
-    });
+    res.cookie('token', token, getSessionCookieOptions());
 
     const safeUser = {
       id: user.id,
@@ -73,6 +79,30 @@ export const me = (req: Request, res: Response) => {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   return res.json({ user: req.user });
+};
+
+/**
+ * Slides the 30-minute idle JWT & HTTP-only cookie when real user activity occurs
+ * (background polling endpoints do not call this, so idle tabs expire after 30 minutes).
+ */
+export const keepAlive = (req: Request, res: Response) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  const token = jwt.sign(
+    {
+      id: req.user.id,
+      username: req.user.username,
+      role: req.user.role,
+      staffId: req.user.staffId
+    },
+    JWT_SECRET,
+    { expiresIn: SESSION_JWT_EXPIRES_IN }
+  );
+
+  res.cookie('token', token, getSessionCookieOptions());
+  return res.json({ success: true, expiresInMs: SESSION_IDLE_MS });
 };
 
 export const updateProfile = async (req: Request, res: Response) => {
