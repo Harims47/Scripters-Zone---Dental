@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { IndianRupee, Banknote, Clock, CheckCircle2, AlertCircle } from 'lucide-react'
 import { api } from '../../lib/api'
-import { formatDateTimeDMY } from '../../lib/dateFormat'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDailyBarChart, SvgDonutChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -91,11 +91,11 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
 
   const columns: ColumnDef<RevenueReportItem>[] = [
     {
-      header: () => <div className="text-left font-semibold text-slate-600">Payment Date & Time</div>,
+      header: () => <div className="text-left font-semibold text-slate-600 whitespace-nowrap">Payment Date</div>,
       accessorKey: 'paymentDate',
       cell: ({ row }) => (
-        <div className="text-slate-600 text-xs font-mono">
-          {formatDateTimeDMY(row.original.paymentDate)}
+        <div className="text-slate-600 text-xs font-mono whitespace-nowrap">
+          {formatDateDMY(row.original.paymentDate)}
         </div>
       )
     },
@@ -103,19 +103,19 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
       header: () => <div className="text-left font-semibold text-slate-600">Patient</div>,
       accessorKey: 'patientName',
       cell: ({ row }) => (
-        <span className="font-semibold text-slate-900 block">{row.original.patientName}</span>
+        <span className="font-semibold text-slate-900 text-xs whitespace-nowrap">{row.original.patientName}</span>
       )
     },
     {
-      header: () => <div className="text-center font-semibold text-slate-600">Doctor</div>,
+      header: () => <div className="text-left font-semibold text-slate-600">Doctor</div>,
       accessorKey: 'doctorName',
-      cell: ({ row }) => <div className="text-center text-slate-700 text-xs">{row.original.doctorName}</div>
+      cell: ({ row }) => <div className="text-slate-700 text-xs truncate max-w-[170px]" title={row.original.doctorName}>{row.original.doctorName}</div>
     },
     {
       header: () => <div className="text-center font-semibold text-slate-600">Method</div>,
       accessorKey: 'paymentMethod',
       cell: ({ row }) => (
-        <div className="text-center">
+        <div className="text-center whitespace-nowrap">
           <Badge variant="outline" className="font-medium bg-slate-50 text-slate-700 border-slate-200">
             {row.original.paymentMethod}
           </Badge>
@@ -123,23 +123,33 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
       )
     },
     {
+      header: () => <div className="text-left font-semibold text-slate-600">Applied Toward</div>,
+      accessorKey: 'appliedTo',
+      cell: ({ row }) => (
+        row.original.isPreviousDueSettlement ? (
+          <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 text-[11px] font-medium whitespace-nowrap">
+            {row.original.appliedTo || 'Prev. Due Settlement'}
+          </Badge>
+        ) : (
+          <span className="text-slate-600 text-xs truncate max-w-[210px] block" title={row.original.appliedTo || 'Current Visit'}>
+            {row.original.appliedTo || 'Current Visit'}
+          </span>
+        )
+      )
+    },
+    {
       header: () => <div className="text-right font-semibold text-slate-600">Amount</div>,
       accessorKey: 'amount',
-      cell: ({ row }) => <div className="text-right font-bold text-emerald-600 font-mono text-xs">₹{row.original.amount.toLocaleString()}</div>
+      cell: ({ row }) => <div className="text-right font-bold text-emerald-600 font-mono text-xs whitespace-nowrap">₹{row.original.amount.toLocaleString()}</div>
     },
     {
       header: () => <div className="text-center font-semibold text-slate-600">Status</div>,
       accessorKey: 'paymentStatus',
       cell: ({ row }) => (
-        <div className="text-center">
+        <div className="text-center whitespace-nowrap">
           <Badge className={getPaymentStatusBadgeClass(row.original.paymentStatus)}>{row.original.paymentStatus}</Badge>
         </div>
       )
-    },
-    {
-      header: () => <div className="text-left font-semibold text-slate-600">Notes / Reason</div>,
-      accessorKey: 'notes',
-      cell: ({ row }) => <div className="text-slate-600 text-xs italic truncate max-w-[180px]" title={row.original.notes}>{row.original.notes}</div>
     }
   ]
 
@@ -159,10 +169,10 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
   const s = data?.summary
   const mb = data?.methodBreakdown || {}
   const donutData = [
-    { label: 'Cash', value: mb.Cash?.amount || 0, count: mb.Cash?.transactionCount || 0, color: '#10b981' },
-    { label: 'GPay', value: mb.GPay?.amount || 0, count: mb.GPay?.transactionCount || 0, color: '#3b82f6' },
-    { label: 'Credit Card', value: mb['Credit Card']?.amount || 0, count: mb['Credit Card']?.transactionCount || 0, color: '#6366f1' },
-    { label: 'Debit Card', value: mb['Debit Card']?.amount || 0, count: mb['Debit Card']?.transactionCount || 0, color: '#f59e0b' }
+    { label: 'Cash', value: mb.Cash?.amount || 0, displayValue: `₹${(mb.Cash?.amount || 0).toLocaleString()}`, color: '#10b981' },
+    { label: 'GPay', value: mb.GPay?.amount || 0, displayValue: `₹${(mb.GPay?.amount || 0).toLocaleString()}`, color: '#3b82f6' },
+    { label: 'Credit Card', value: mb['Credit Card']?.amount || 0, displayValue: `₹${(mb['Credit Card']?.amount || 0).toLocaleString()}`, color: '#6366f1' },
+    { label: 'Debit Card', value: mb['Debit Card']?.amount || 0, displayValue: `₹${(mb['Debit Card']?.amount || 0).toLocaleString()}`, color: '#f59e0b' }
   ].filter(d => d.value > 0)
 
   const linePoints = (data?.trend || []).map(t => ({
@@ -180,7 +190,7 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
           icon={IndianRupee}
           colorClass="text-slate-700"
           bgClass="bg-slate-100"
-          trendLabel="Authoritative visit receivables"
+          trendLabel="Billed on visits in period"
         />
         <KpiCard
           title="Total Collected"
@@ -188,7 +198,11 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
           icon={Banknote}
           colorClass="text-emerald-600"
           bgClass="bg-emerald-100"
-          trendLabel="Directly verified payments"
+          trendLabel={
+            (s?.previousDuesCollected || 0) > 0
+              ? `₹${(s?.currentVisitsCollected || 0).toLocaleString()} current • ₹${(s?.previousDuesCollected || 0).toLocaleString()} prev. dues`
+              : 'Directly verified payments'
+          }
         />
         <KpiCard
           title="Outstanding Amount"
@@ -249,7 +263,7 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
 
         <ReportChartCard
           title="Payment Method Distribution"
-          subtitle="Transaction count & total amount by payment mode"
+          subtitle="Total collected amount by payment mode"
           loading={loading}
           empty={!loading && donutData.length === 0}
         >
@@ -271,7 +285,7 @@ export function RevenueReport({ dateRange }: RevenueReportProps) {
         <DataTableToolbar
           searchQuery={search}
           onSearchChange={setSearch}
-          searchPlaceholder="Search patient, notes..."
+          searchPlaceholder="Search patient, visit..."
           exportOptions={{
             pdf: true,
             excel: true,

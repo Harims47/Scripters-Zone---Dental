@@ -78,10 +78,12 @@ export const initPDFDocument = (options?: {
 export const renderClinicHeader = (
   doc: any,
   branding: ClinicBranding,
-  options?: { showLogo?: boolean; y?: number; margin?: number }
+  options?: { showLogo?: boolean; y?: number; margin?: number; fontSize?: number }
 ): number => {
   const margin = options?.margin || 40;
   const startY = options?.y || 24;
+  const baseFont = options?.fontSize || 8.5;
+  const lineStep = baseFont >= 10.5 ? 15 : (baseFont >= 9.5 ? 13 : 12);
   const contentWidth = doc.page.width - margin * 2;
   const showLogo = options?.showLogo !== false && Boolean(branding.logoPath && fs.existsSync(branding.logoPath));
 
@@ -91,7 +93,7 @@ export const renderClinicHeader = (
   // Render logo if available (the logo itself contains the clinic name)
   if (showLogo && branding.logoPath) {
     try {
-      const logoHeight = 44;
+      const logoHeight = baseFont >= 10.5 ? 58 : (baseFont >= 9.5 ? 46 : 44);
       doc.image(branding.logoPath, margin, startY, { height: logoHeight });
       logoRendered = true;
       logoBottom = startY + logoHeight;
@@ -101,7 +103,7 @@ export const renderClinicHeader = (
   }
 
   // Right: Address, Phone, Email (only what is configured)
-  const headerRightWidth = 270;
+  const headerRightWidth = baseFont >= 10.5 ? 305 : 285;
   const rightX = doc.page.width - margin - headerRightWidth;
   let contactY = startY + 2;
 
@@ -109,38 +111,38 @@ export const renderClinicHeader = (
   if (!logoRendered && branding.name) {
     const headerLeftWidth = contentWidth - headerRightWidth - 10;
     doc.font(PDF_THEME.fonts.bold)
-      .fontSize(18)
+      .fontSize(baseFont >= 10.5 ? 20 : 18)
       .fillColor(PDF_THEME.colors.primaryNavy)
       .text(branding.name.toUpperCase(), margin, startY + 2, { width: headerLeftWidth });
   }
 
   const addressLines = formatAddressLines(branding.address);
-  doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted);
+  doc.font(PDF_THEME.fonts.regular).fontSize(baseFont).fillColor(PDF_THEME.colors.textMuted);
   for (const line of addressLines) {
     doc.text(line, rightX, contactY, { width: headerRightWidth, align: 'right' });
-    contactY += 12;
+    contactY += lineStep;
   }
 
   if (branding.phone) {
-    doc.font(PDF_THEME.fonts.bold).fillColor(PDF_THEME.colors.primaryTeal);
+    doc.font(PDF_THEME.fonts.bold).fontSize(baseFont).fillColor(PDF_THEME.colors.primaryTeal);
     doc.text(`Phone: ${branding.phone}`, rightX, contactY, { width: headerRightWidth, align: 'right' });
-    contactY += 12;
+    contactY += lineStep;
   }
 
   if (branding.email) {
-    doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted);
+    doc.font(PDF_THEME.fonts.regular).fontSize(baseFont >= 10.5 ? 10 : Math.max(baseFont - 0.5, 8)).fillColor(PDF_THEME.colors.textMuted);
     doc.text(branding.email, rightX, contactY, { width: headerRightWidth, align: 'right' });
-    contactY += 12;
+    contactY += lineStep;
   }
 
-  const dividerY = Math.max(startY + 54, contactY + 6, logoBottom + 8);
+  const dividerY = Math.max(startY + (baseFont >= 10.5 ? 64 : 54), contactY + 6, logoBottom + 8);
   doc.moveTo(margin, dividerY)
     .lineTo(doc.page.width - margin, dividerY)
     .lineWidth(1)
     .strokeColor(PDF_THEME.colors.primaryTeal)
     .stroke();
 
-  return dividerY + 12;
+  return dividerY + 10;
 };
 
 /**
@@ -152,21 +154,23 @@ export const renderDocumentTitle = (
   subtitle?: string,
   badge?: { text: string; color?: string; bg?: string },
   y?: number,
-  margin: number = 40
+  margin: number = 40,
+  titleFontSize: number = 15
 ): number => {
   const startY = y || doc.y;
   const contentWidth = doc.page.width - margin * 2;
+  const isLarge = titleFontSize >= 16;
 
   doc.font(PDF_THEME.fonts.bold)
-    .fontSize(15)
+    .fontSize(titleFontSize)
     .fillColor(PDF_THEME.colors.textDark)
-    .text(title.toUpperCase(), margin, startY, { width: contentWidth - (badge ? 120 : 0) });
+    .text(title.toUpperCase(), margin, startY, { width: contentWidth - (badge ? 130 : 0) });
 
-  let titleBottom = startY + 18;
+  let titleBottom = startY + (isLarge ? 20 : 18);
 
   if (badge) {
-    const badgeW = 100;
-    const badgeH = 20;
+    const badgeW = isLarge ? 118 : 100;
+    const badgeH = isLarge ? 22 : 20;
     const badgeX = doc.page.width - margin - badgeW;
     const badgeBg = badge.bg || PDF_THEME.colors.statusPaidBg;
     const badgeColor = badge.color || PDF_THEME.colors.statusPaid;
@@ -174,13 +178,13 @@ export const renderDocumentTitle = (
     doc.fillColor(badgeBg).rect(badgeX, startY - 2, badgeW, badgeH).fill();
     doc.fillColor(badgeColor)
       .font(PDF_THEME.fonts.bold)
-      .fontSize(9.5)
+      .fontSize(isLarge ? 10 : 9.5)
       .text(badge.text.toUpperCase(), badgeX, startY + 3, { width: badgeW, align: 'center' });
   }
 
   if (subtitle) {
     doc.font(PDF_THEME.fonts.regular)
-      .fontSize(9)
+      .fontSize(isLarge ? 10 : 9)
       .fillColor(PDF_THEME.colors.textMuted)
       .text(subtitle, margin, titleBottom, { width: contentWidth });
     titleBottom += 14;
@@ -276,17 +280,20 @@ export const renderUnifiedInfoCard = (
     rightItems: { label: string; value: string; isBold?: boolean }[];
     y: number;
     margin?: number;
+    fontSize?: number;
+    lineHeight?: number;
   }
 ): number => {
   const margin = config.margin || 40;
+  const fontSize = config.fontSize || 9;
+  const lineHeight = config.lineHeight || (fontSize >= 10 ? 18 : 17);
   const contentWidth = doc.page.width - margin * 2;
-  const pad = 12;
-  const dividerGap = 24;
+  const pad = fontSize >= 10 ? 10 : 12;
+  const dividerGap = 20;
   const colWidth = (contentWidth - dividerGap) / 2;
   const leftX = margin;
   const rightX = margin + colWidth + dividerGap;
 
-  const lineHeight = 17;
   const maxRows = Math.max(config.leftItems.length, config.rightItems.length);
   const cardHeight = Math.max(maxRows * lineHeight + pad * 2, 82);
 
@@ -304,26 +311,26 @@ export const renderUnifiedInfoCard = (
 
   // Left Column items (Patient Name, Age, Gender, Phone No)
   let curLeftY = config.y + pad;
-  const leftLabelWidth = Math.min(colWidth * 0.40, 95);
+  const leftLabelWidth = Math.min(colWidth * 0.44, fontSize >= 10 ? 108 : 95);
   const leftValueWidth = colWidth - leftLabelWidth - pad;
 
   for (const item of config.leftItems) {
-    doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.textDark)
+    doc.font(PDF_THEME.fonts.bold).fontSize(fontSize).fillColor(PDF_THEME.colors.textDark)
       .text(item.label, leftX + pad, curLeftY, { width: leftLabelWidth });
-    doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textDark)
+    doc.font(PDF_THEME.fonts.regular).fontSize(fontSize).fillColor(PDF_THEME.colors.textDark)
       .text(item.value, leftX + pad + leftLabelWidth, curLeftY, { width: leftValueWidth });
     curLeftY += lineHeight;
   }
 
   // Right Column items (Document Metadata)
   let curRightY = config.y + pad;
-  const rightLabelWidth = Math.min(colWidth * 0.42, 95);
+  const rightLabelWidth = Math.min(colWidth * 0.44, fontSize >= 10 ? 108 : 95);
   const rightValueWidth = colWidth - rightLabelWidth - pad;
 
   for (const item of config.rightItems) {
-    doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.textDark)
+    doc.font(PDF_THEME.fonts.bold).fontSize(fontSize).fillColor(PDF_THEME.colors.textDark)
       .text(item.label, rightX, curRightY, { width: rightLabelWidth });
-    doc.font(PDF_THEME.fonts.regular).fontSize(9).fillColor(PDF_THEME.colors.textDark)
+    doc.font(PDF_THEME.fonts.regular).fontSize(fontSize).fillColor(PDF_THEME.colors.textDark)
       .text(item.value, rightX + rightLabelWidth, curRightY, { width: rightValueWidth });
     curRightY += lineHeight;
   }
@@ -334,20 +341,27 @@ export const renderUnifiedInfoCard = (
 /**
  * Renders a section header with clean typography and divider.
  */
-export const renderSectionHeader = (doc: any, title: string, y: number, margin: number = 40): number => {
+export const renderSectionHeader = (
+  doc: any,
+  title: string,
+  y: number,
+  margin: number = 40,
+  fontSize: number = 10.5
+): number => {
   const contentWidth = doc.page.width - margin * 2;
   doc.font(PDF_THEME.fonts.bold)
-    .fontSize(10.5)
+    .fontSize(fontSize)
     .fillColor(PDF_THEME.colors.primaryNavy)
     .text(title, margin, y);
 
-  doc.moveTo(margin, y + 15)
-    .lineTo(margin + contentWidth, y + 15)
+  const lineOffset = fontSize >= 11 ? 16 : 15;
+  doc.moveTo(margin, y + lineOffset)
+    .lineTo(margin + contentWidth, y + lineOffset)
     .lineWidth(0.5)
     .strokeColor(PDF_THEME.colors.borderLight)
     .stroke();
 
-  return y + 22;
+  return y + (fontSize >= 11 ? 23 : 22);
 };
 
 /**
@@ -535,6 +549,7 @@ export const renderFinancialSummary = (
   doc: any,
   financial: {
     items: { label: string; amount: number; isBold?: boolean }[];
+    totalLabel?: string;
     totalAmount: number;
     amountPaid?: number;
     amountDue?: number;
@@ -544,7 +559,7 @@ export const renderFinancialSummary = (
   margin: number = 40
 ): number => {
   const contentWidth = doc.page.width - margin * 2;
-  const summaryWidth = Math.min(300, contentWidth * 0.6);
+  const summaryWidth = Math.min(315, contentWidth * 0.64);
   const summaryX = doc.page.width - margin - summaryWidth;
   const amountColWidth = 85;
   const labelColWidth = summaryWidth - amountColWidth;
@@ -586,9 +601,9 @@ export const renderFinancialSummary = (
     .stroke();
   curY += 6;
 
-  // Total Gross
+  // Total Charges
   doc.font(PDF_THEME.fonts.bold).fontSize(11).fillColor(PDF_THEME.colors.primaryNavy)
-    .text('TOTAL AMOUNT', summaryX, curY, { width: labelColWidth });
+    .text(financial.totalLabel || 'TOTAL CHARGES', summaryX, curY, { width: labelColWidth });
   doc.font(PDF_THEME.fonts.bold).fontSize(11).fillColor(PDF_THEME.colors.primaryNavy)
     .text(formatCurrency(financial.totalAmount), summaryX + labelColWidth, curY, {
       width: amountColWidth,
@@ -596,10 +611,10 @@ export const renderFinancialSummary = (
     });
   curY += baseLineHeight + 4;
 
-  // Paid & Balance Due if present
+  // Total Paid & Balance Due if present
   if (financial.amountPaid !== undefined) {
     doc.font(PDF_THEME.fonts.regular).fontSize(9.5).fillColor(PDF_THEME.colors.textMuted)
-      .text('Amount Paid', summaryX, curY, { width: labelColWidth });
+      .text('Total Paid', summaryX, curY, { width: labelColWidth });
     doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.statusPaid)
       .text(formatCurrency(financial.amountPaid), summaryX + labelColWidth, curY, {
         width: amountColWidth,
@@ -662,16 +677,19 @@ export const renderSignatureBlock = (
   doctor?: { name?: string; title?: string; regNo?: string; clinicName?: string; phone?: string; email?: string },
   y?: number,
   margin: number = 40,
-  options?: { alignBottom?: boolean }
+  options?: { alignBottom?: boolean; largePrint?: boolean }
 ): number => {
   if (!doctor || !doctor.name) {
     return y || doc.y;
   }
 
-  const blockH = 128;
+  const isLarge = Boolean(options?.largePrint);
+  const detailFont = isLarge ? 10 : 8;
+  const lineStep = isLarge ? 12 : 11;
+  const blockH = isLarge ? 142 : 128;
   let startY = y !== undefined ? y : doc.y;
   if (options?.alignBottom) {
-    startY = Math.max(startY, doc.page.height - 178);
+    startY = Math.max(startY, doc.page.height - (isLarge ? 186 : 178));
   }
 
   // If startY + blockH would collide with the footer
@@ -680,58 +698,60 @@ export const renderSignatureBlock = (
     startY = margin + 20;
   }
 
-  const blockW = 220;
+  const blockW = isLarge ? 225 : 220;
   const blockX = doc.page.width - margin - blockW;
 
-  doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted)
+  doc.font(isLarge ? PDF_THEME.fonts.bold : PDF_THEME.fonts.regular)
+    .fontSize(isLarge ? 10.5 : 8.5)
+    .fillColor(PDF_THEME.colors.textMuted)
     .text('Authorized Signatory', blockX, startY, { width: blockW, align: 'right' });
 
-  // Signature line
-  const lineY = startY + 52;
+  // Signature line (leaves clean gap below "Authorized Signatory")
+  const lineY = startY + (isLarge ? 59 : 52);
 
-  // Digital Signature Image (placed right above the line)
-  renderSignatureImage(doc, blockX + blockW, lineY, 150, 42);
+  // Digital Signature Image (placed cleanly between label and rule)
+  renderSignatureImage(doc, blockX + blockW, lineY, isLarge ? 185 : 150, isLarge ? 43 : 42);
 
   doc.moveTo(blockX, lineY)
     .lineTo(blockX + blockW, lineY)
-    .lineWidth(0.5)
+    .lineWidth(isLarge ? 0.8 : 0.5)
     .strokeColor(PDF_THEME.colors.border)
     .stroke();
 
   // Clean doctor name
   const drName = cleanDoctorName(doctor.name);
-  doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.textDark)
+  doc.font(PDF_THEME.fonts.bold).fontSize(isLarge ? 11.5 : 9.5).fillColor(PDF_THEME.colors.textDark)
     .text(drName, blockX, lineY + 6, { width: blockW, align: 'right' });
 
-  let curY = lineY + 19;
+  let curY = lineY + (isLarge ? 20 : 19);
   const docTitle = doctor.title || 'Dental Surgeon';
-  doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+  doc.font(PDF_THEME.fonts.regular).fontSize(detailFont).fillColor(PDF_THEME.colors.textMuted)
     .text(docTitle, blockX, curY, { width: blockW, align: 'right' });
-  curY += 11;
+  curY += lineStep;
 
   // Registration number (default to authoritative 1305)
   const regNumber = doctor.regNo || '1305';
-  doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+  doc.font(PDF_THEME.fonts.regular).fontSize(detailFont).fillColor(PDF_THEME.colors.textMuted)
     .text(`Reg. No: ${regNumber}`, blockX, curY, { width: blockW, align: 'right' });
-  curY += 11;
+  curY += lineStep;
 
   if (doctor.clinicName) {
-    doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+    doc.font(PDF_THEME.fonts.regular).fontSize(detailFont).fillColor(PDF_THEME.colors.textMuted)
       .text(doctor.clinicName, blockX, curY, { width: blockW, align: 'right' });
-    curY += 11;
+    curY += lineStep;
   }
 
   if (doctor.phone) {
     const phText = /^ph(one)?:/i.test(doctor.phone.trim()) ? doctor.phone.trim() : `Phone: ${doctor.phone.trim()}`;
-    doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+    doc.font(PDF_THEME.fonts.regular).fontSize(detailFont).fillColor(PDF_THEME.colors.textMuted)
       .text(phText, blockX, curY, { width: blockW, align: 'right' });
-    curY += 11;
+    curY += lineStep;
   }
 
   if (doctor.email) {
-    doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor(PDF_THEME.colors.textMuted)
+    doc.font(PDF_THEME.fonts.regular).fontSize(detailFont).fillColor(PDF_THEME.colors.textMuted)
       .text(doctor.email, blockX, curY, { width: blockW, align: 'right' });
-    curY += 11;
+    curY += lineStep;
   }
 
   return curY;
@@ -743,9 +763,10 @@ export const renderSignatureBlock = (
 export const finalizeDocumentWithFooters = (
   doc: any,
   branding: ClinicBranding,
-  options?: { disclaimer?: string; margin?: number }
+  options?: { disclaimer?: string; margin?: number; fontSize?: number }
 ): void => {
   const margin = options?.margin || 40;
+  const footFont = options?.fontSize || 7.5;
   const range = doc.bufferedPageRange();
   const totalPages = range.count;
 
@@ -768,7 +789,7 @@ export const finalizeDocumentWithFooters = (
     if (branding.email) contactParts.push(branding.email);
 
     doc.font(PDF_THEME.fonts.regular)
-      .fontSize(7.5)
+      .fontSize(footFont)
       .fillColor(PDF_THEME.colors.textLight)
       .text(contactParts.join('  •  '), margin, footY + 6, {
         width: contentWidth - 100,
@@ -787,7 +808,7 @@ export const finalizeDocumentWithFooters = (
 
     // Footer Right: Page numbering
     doc.font(PDF_THEME.fonts.bold)
-      .fontSize(8)
+      .fontSize(Math.max(footFont + 0.5, 8))
       .fillColor(PDF_THEME.colors.textMuted)
       .text(`Page ${i + 1} of ${totalPages}`, doc.page.width - margin - 90, footY + 6, {
         width: 90,

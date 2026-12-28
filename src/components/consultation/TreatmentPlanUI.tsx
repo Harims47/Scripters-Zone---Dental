@@ -156,6 +156,7 @@ export function TreatmentPlanUI({
   patientId,
   currentVisitId,
   treatmentFee,
+  previousPendingBalance = 0,
   initialTreatmentZeroReason,
   onSaveTreatmentFee,
   onDone,
@@ -172,6 +173,7 @@ export function TreatmentPlanUI({
   patientId: string;
   currentVisitId?: string;
   treatmentFee?: number;
+  previousPendingBalance?: number;
   initialTreatmentZeroReason?: string;
   onSaveTreatmentFee?: (fee: number, zeroReason?: string) => void;
   onDone?: (noProcedureReason?: string, finalFee?: number) => void;
@@ -193,10 +195,10 @@ export function TreatmentPlanUI({
   const [completingItemId, setCompletingItemId] = useState<string | null>(null);
   const [isCommitting, setIsCommitting] = useState(false);
   const [isRollingBack, setIsRollingBack] = useState(false);
-  const [localTreatmentFee, setLocalTreatmentFee] = useState<string>(
-    treatmentFee !== undefined ? String(treatmentFee) : '0'
-  );
-  const lastPropFee = useRef<number | undefined>(treatmentFee);
+  const carriedPending = Math.max(0, Math.round(previousPendingBalance || 0));
+  const initialCombinedFee = carriedPending + (treatmentFee !== undefined ? treatmentFee : 0);
+  const [localTreatmentFee, setLocalTreatmentFee] = useState<string>(String(initialCombinedFee));
+  const lastPropFee = useRef<number | undefined>(initialCombinedFee);
   const [treatmentZeroReason, setTreatmentZeroReason] = useState<string>(initialTreatmentZeroReason || '');
   const [treatmentZeroError, setTreatmentZeroError] = useState<string>('');
   const [isZeroFeeModalOpen, setIsZeroFeeModalOpen] = useState<boolean>(false);
@@ -296,11 +298,12 @@ export function TreatmentPlanUI({
   const [showPastHistory, setShowPastHistory] = useState(false);
 
   useEffect(() => {
-    if (treatmentFee !== undefined && treatmentFee !== lastPropFee.current) {
-      lastPropFee.current = treatmentFee;
-      setLocalTreatmentFee(String(treatmentFee));
+    const nextCombined = carriedPending + (treatmentFee || 0);
+    if (nextCombined !== lastPropFee.current) {
+      lastPropFee.current = nextCombined;
+      setLocalTreatmentFee(String(nextCombined));
     }
-  }, [treatmentFee]);
+  }, [treatmentFee, carriedPending]);
 
   useEffect(() => {
     if (initialTreatmentZeroReason !== undefined) {
@@ -419,7 +422,7 @@ export function TreatmentPlanUI({
     const total = xrayNum + rctNum + crownNum + scanNum;
 
     if (!isFeeLocked) {
-      setLocalTreatmentFee(String(total));
+      setLocalTreatmentFee(String(carriedPending + total));
     }
   };
 
@@ -1842,9 +1845,11 @@ export function TreatmentPlanUI({
                 <p className="text-[10px] text-slate-500">
                   {isFeeLocked
                     ? 'Total fee is locked because this patient is already at Reception. Only procedures can be updated.'
-                    : isAdminFeeEditable
-                      ? 'Head Doctor / Admin access enabled: you can adjust the total treatment fee at this stage.'
-                      : 'Applicable procedure or treatment charge for this clinical consultation'}
+                    : carriedPending > 0
+                      ? `Includes ₹${carriedPending.toLocaleString('en-IN')} previous pending balance • New fee today: ₹${Math.max(0, (Number(localTreatmentFee) || 0) - carriedPending).toLocaleString('en-IN')}`
+                      : isAdminFeeEditable
+                        ? 'Head Doctor / Admin access enabled: you can adjust the total treatment fee at this stage.'
+                        : 'Applicable procedure or treatment charge for this clinical consultation'}
                 </p>
               </div>
 
@@ -1855,7 +1860,7 @@ export function TreatmentPlanUI({
                   </span>
                   <Input
                     type="number"
-                    min="0"
+                    min={carriedPending}
                     step="50"
                     disabled={isFeeLocked}
                     readOnly={isFeeLocked}
@@ -1867,8 +1872,8 @@ export function TreatmentPlanUI({
                     onBlur={() => {
                       if (isFeeLocked) return;
                       let num = Number(localTreatmentFee);
-                      if (localTreatmentFee === '' || isNaN(num) || num < 0) {
-                        num = 0;
+                      if (localTreatmentFee === '' || isNaN(num) || num < carriedPending) {
+                        num = carriedPending;
                       }
                       setLocalTreatmentFee(String(num));
                     }}
@@ -1905,7 +1910,8 @@ export function TreatmentPlanUI({
                     disabled={isRollingBack || saving}
                     className="h-8 px-5 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white"
                     onClick={async () => {
-                      const feeNum = Number(localTreatmentFee) || 0;
+                      const rawDisplayedFee = Math.max(carriedPending, Number(localTreatmentFee) || 0);
+                      const feeNum = Math.max(0, rawDisplayedFee - carriedPending);
                       const totalProcedures = currentVisitItems.length + plannedItems.length + ongoingItems.length;
 
                       if (totalProcedures === 0) {
@@ -1913,7 +1919,7 @@ export function TreatmentPlanUI({
                           setIsNoProcedureModalOpen(true);
                           return;
                         }
-                      } else if (!isFeeLocked && feeNum === 0 && !treatmentZeroReason.trim() && currentVisitItems.length > 0) {
+                      } else if (!isFeeLocked && feeNum === 0 && carriedPending <= 0 && !treatmentZeroReason.trim() && currentVisitItems.length > 0) {
                         setIsZeroFeeModalOpen(true);
                         return;
                       }

@@ -6,6 +6,7 @@ import type { DragEndEvent } from '@dnd-kit/core'
 import { ExternalDoctorAdviceModal } from '../components/consultation/ExternalDoctorAdviceModal'
 import type { ExternalDoctorAdvice } from '../types/domain'
 import { formatDateDMY } from '../lib/dateFormat'
+import { getPatientPendingVisitsSummary } from '../lib/paymentStatus'
 
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -98,25 +99,6 @@ function PrescriptionDropArea({ children }: { children: React.ReactNode }) {
   )
 }
 
-const DOSAGE_OPTIONS = [
-  '½ Tablet',
-  '1 Tablet',
-  '1½ Tablets',
-  '2 Tablets',
-  '3 Tablets',
-  '½ Capsule',
-  '1 Capsule',
-  '2 Capsules',
-  '5 ml',
-  '10 ml',
-  '15 ml',
-  '1 Drop',
-  '2 Drops',
-  '1 Sachet',
-  'TUBE',
-  'STRIP',
-  'BOX',
-]
 const DURATION_OPTIONS = ['1 day', '2 days', '3 days', '5 days', '7 days', '10 days', '14 days', '21 days', '30 days']
 const INSTRUCTION_OPTIONS = [
   'Before Breakfast',
@@ -125,12 +107,24 @@ const INSTRUCTION_OPTIONS = [
   'After Lunch',
   'Before Dinner',
   'After Dinner',
-  'At Bedtime',
-  'SOS (As needed)',
 ]
+// Forms that show '-' for Duration and hide meal-timing pills (Instructions optional text only).
+// All other dosage forms (Tablet, Capsule, Syrup, Liquid, Mouthwash, etc.) show Duration and Meal Instructions.
+const ORAL_PILL_FORM_REGEX = /\b(tablet|tablets|tab|capsule|capsules|cap|sachet)\b/i
+const NO_DURATION_AND_MEAL_FORM_REGEX = /\b(gel|ointment|cream|paste|injection|inj|tube|strip|box|other|toothbrush|tooth\s*brush|brush|toothpaste|floss)\b/i
+
+function isNonMealItem(form?: string, dosage?: string): boolean {
+  const src = `${form || ''} ${dosage || ''}`.trim()
+  return Boolean(src && NO_DURATION_AND_MEAL_FORM_REGEX.test(src))
+}
+
+function isNoDurationItem(form?: string, dosage?: string): boolean {
+  const src = `${form || ''} ${dosage || ''}`.trim()
+  return Boolean(src && NO_DURATION_AND_MEAL_FORM_REGEX.test(src))
+}
 
 function calculatePrescriptionQuantity(
-  dosage: string | undefined,
+  formOrDosage: string | undefined,
   duration: string | undefined,
   instructions: string | undefined
 ): number {
@@ -147,20 +141,20 @@ function calculatePrescriptionQuantity(
   const mealDoses = instList.filter(i => !i.includes('SOS'))
   const dosesPerDay = mealDoses.length > 0 ? mealDoses.length : 1
 
-  // Whole-container pack/dispense options ('TUBE', 'STRIP', 'BOX') default to 1 unit rather than multiplying by daily doses * days
-  if (dosage && /^(tube|strip|box)$/i.test(dosage.trim())) {
+  // Liquids/bottles (Syrup, Liquid, Mouthwash) & non-pill forms default to 1 unit
+  if (!formOrDosage || NO_DURATION_AND_MEAL_FORM_REGEX.test(formOrDosage.trim()) || !ORAL_PILL_FORM_REGEX.test(formOrDosage.trim())) {
     return 1
   }
 
-  // 3. Units per dose (e.g. '1 Tablet', '2 Tablets', '½ Tablet', '1 Capsule')
+  // 3. Units per dose (for countable tablets/capsules)
   let unitsPerDose = 1
-  if (dosage) {
-    if (dosage.includes('½') || dosage.includes('0.5')) {
+  if (formOrDosage) {
+    if (formOrDosage.includes('½') || formOrDosage.includes('0.5')) {
       unitsPerDose = 0.5
-    } else if (dosage.includes('1½') || dosage.includes('1.5')) {
+    } else if (formOrDosage.includes('1½') || formOrDosage.includes('1.5')) {
       unitsPerDose = 1.5
     } else {
-      const numMatch = dosage.match(/^(\d+)/)
+      const numMatch = formOrDosage.match(/^(\d+)/)
       if (numMatch) {
         unitsPerDose = parseInt(numMatch[1], 10)
       }
@@ -183,13 +177,21 @@ const CLINICAL_NOTE_TAGS = [
   'Extraction Advised'
 ]
 
+function itemNeedsInstructions(
+  item: Pick<PrescriptionLineItem, 'form' | 'dosage' | 'instructions' | 'customInstructions'>
+): boolean {
+  return !isNonMealItem(item.form, item.dosage) && !item.instructions?.trim() && !item.customInstructions?.trim()
+}
+
 function RxRow({
   item,
+  showValidation = false,
   onUpdateField,
   onUpdateFields,
   onRemove
 }: {
   item: PrescriptionLineItem;
+  showValidation?: boolean;
   onUpdateField: (id: string, field: keyof PrescriptionLineItem, value: any) => void;
   onUpdateFields?: (id: string, updates: Partial<PrescriptionLineItem>) => void;
   onRemove: (id: string) => void
@@ -224,7 +226,7 @@ function RxRow({
     }
 
     // Auto-calculate quantity based on days and instructions
-    const newQty = calculatePrescriptionQuantity(item.dosage, item.duration, joined)
+    const newQty = calculatePrescriptionQuantity(item.form || item.dosage, item.duration, joined)
 
     if (onUpdateFields) {
       onUpdateFields(item.id, {
@@ -239,18 +241,11 @@ function RxRow({
     }
   }
 
-  const handleDosageChange = (newDosage: string) => {
-    const newQty = calculatePrescriptionQuantity(newDosage, item.duration, item.instructions)
-    if (onUpdateFields) {
-      onUpdateFields(item.id, { dosage: newDosage, quantity: newQty })
-    } else {
-      onUpdateField(item.id, 'dosage', newDosage)
-      onUpdateField(item.id, 'quantity', newQty)
-    }
-  }
+  const hideMealInstructions = isNonMealItem(item.form, item.dosage)
+  const hideDuration = isNoDurationItem(item.form, item.dosage)
 
   const handleDurationChange = (newDuration: string) => {
-    const newQty = calculatePrescriptionQuantity(item.dosage, newDuration, item.instructions)
+    const newQty = calculatePrescriptionQuantity(item.form || item.dosage, newDuration, item.instructions)
     if (onUpdateFields) {
       onUpdateFields(item.id, { duration: newDuration, quantity: newQty })
     } else {
@@ -260,13 +255,24 @@ function RxRow({
   }
 
   const isLowStock = item.currentStock <= (item.stockWarningLevel || 10)
+  const missingRequiredInstructions = showValidation && itemNeedsInstructions(item)
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+    <div
+      className={cn(
+        'bg-white border rounded-xl p-4 shadow-sm space-y-3 transition-colors',
+        missingRequiredInstructions ? 'border-rose-400 ring-1 ring-rose-200' : 'border-slate-200'
+      )}
+    >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div>
-          <div className="font-semibold text-slate-900 text-sm">{item.name} <span className="text-slate-400 font-normal text-xs ml-1">{item.unit}</span></div>
+          <div className="font-semibold text-slate-900 text-sm">
+            {item.name}
+            <span className="text-slate-400 font-normal text-xs ml-1.5">
+              {item.form ? `${item.form} • ` : ''}{item.unit}
+            </span>
+          </div>
           <div className="mt-1"><MedBadge categoryId={item.categoryId} /></div>
         </div>
         <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-400 hover:text-rose-500 hover:bg-rose-50 shrink-0" onClick={() => onRemove(item.id)}>
@@ -274,7 +280,7 @@ function RxRow({
         </Button>
       </div>
       {/* Fields */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         {/* Quantity */}
         <div className="space-y-1">
           <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block">Qty</label>
@@ -287,18 +293,6 @@ function RxRow({
             />
             <button className="px-2 py-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors" onClick={() => onUpdateField(item.id, 'quantity', item.quantity + 1)}><Plus className="h-3 w-3" /></button>
           </div>
-        </div>
-        {/* Dosage */}
-        <div className="space-y-1">
-          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Dosage</label>
-          <Select value={item.dosage || ''} onValueChange={handleDosageChange}>
-            <SelectTrigger className="h-9 bg-slate-50 text-sm">
-              <SelectValue placeholder="Select..." />
-            </SelectTrigger>
-            <SelectContent>
-              {DOSAGE_OPTIONS.map(o => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-            </SelectContent>
-          </Select>
         </div>
         {/* Available Stock (Count only) */}
         <div className="space-y-1">
@@ -321,59 +315,77 @@ function RxRow({
         {/* Duration */}
         <div className="space-y-1">
           <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Duration</label>
-          <Select value={item.duration || ''} onValueChange={handleDurationChange}>
-            <SelectTrigger className="h-9 bg-slate-50 text-sm">
-              <SelectValue placeholder="Select..." />
-            </SelectTrigger>
-            <SelectContent>
-              {DURATION_OPTIONS.map(o => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          {hideDuration ? (
+            <div className="h-9 px-3 rounded-md border bg-slate-50 border-slate-200 flex items-center justify-center text-sm font-semibold text-slate-400">
+              -
+            </div>
+          ) : (
+            <Select value={item.duration || ''} onValueChange={handleDurationChange}>
+              <SelectTrigger className="h-9 bg-slate-50 text-sm">
+                <SelectValue placeholder="Select..." />
+              </SelectTrigger>
+              <SelectContent>
+                {DURATION_OPTIONS.map(o => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </div>
-      {/* Instructions (Multi-select) */}
+      {/* Instructions (Meal-timing pills hidden for Brush / TUBE / BOX / STRIP / Injection) */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-            Instructions (Select As Applicable)
+            {hideMealInstructions ? 'Instructions (Optional)' : 'Instructions (Select As Applicable)'}
           </label>
-          {selectedInstructions.length > 0 && (
+          {!hideMealInstructions && selectedInstructions.length > 0 && (
             <span className="text-[11px] text-indigo-700 font-semibold bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-100">
               {item.frequency || (selectedInstructions.length === 1 ? 'Once daily' : selectedInstructions.length === 2 ? 'Twice daily' : `${selectedInstructions.length} times daily`)}
             </span>
           )}
         </div>
-        <div className="flex gap-1.5 flex-wrap">
-          {INSTRUCTION_OPTIONS.map(o => {
-            const isSelected = selectedInstructions.includes(o)
-            return (
-              <button
-                key={o}
-                type="button"
-                onClick={() => toggleInstruction(o)}
-                className={cn(
-                  'text-xs px-2.5 py-1 rounded-full border transition-all flex items-center gap-1 font-medium cursor-pointer',
-                  isSelected
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-600'
-                )}
-              >
-                {isSelected && <span className="text-[10px]">✓</span>}
-                {o}
-              </button>
-            )
-          })}
-        </div>
+        {!hideMealInstructions && (
+          <div className="flex gap-1.5 flex-wrap">
+            {INSTRUCTION_OPTIONS.map(o => {
+              const isSelected = selectedInstructions.includes(o)
+              return (
+                <button
+                  key={o}
+                  type="button"
+                  onClick={() => toggleInstruction(o)}
+                  className={cn(
+                    'text-xs px-2.5 py-1 rounded-full border transition-all flex items-center gap-1 font-medium cursor-pointer',
+                    isSelected
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-600'
+                  )}
+                >
+                  {isSelected && <span className="text-[10px]">✓</span>}
+                  {o}
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         {/* Custom Instructions Input */}
         <div className="pt-0.5">
           <Input
-            placeholder="Custom instructions (e.g. SOS for severe pain, take with milk, rinse after use)..."
+            placeholder={
+              hideMealInstructions
+                ? 'Optional instructions (e.g. apply twice daily, stat, external use)...'
+                : 'Custom instructions (e.g. take with milk, rinse after use)...'
+            }
             value={item.customInstructions || ''}
             onChange={e => onUpdateField(item.id, 'customInstructions', e.target.value)}
             className="h-8 text-xs bg-slate-50 border-slate-200 placeholder:text-slate-400 focus:bg-white"
           />
         </div>
+        {missingRequiredInstructions && (
+          <p className="text-[11px] font-medium text-rose-600 flex items-center gap-1">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            Please select at least one timing instruction or enter custom instructions.
+          </p>
+        )}
       </div>
     </div>
   )
@@ -409,6 +421,7 @@ export function DoctorWorkspacePage() {
   const [consultationModalOpen, setConsultationModalOpen] = useState(false)
   const [viewConsultationModalOpen, setViewConsultationModalOpen] = useState(false)
   const [prescriptionModalOpen, setPrescriptionModalOpen] = useState(false)
+  const [showRxValidation, setShowRxValidation] = useState(false)
   const [viewPrescriptionModalOpen, setViewPrescriptionModalOpen] = useState(false)
   const [completeModalOpen, setCompleteModalOpen] = useState(false)
   const [transferModalOpen, setTransferModalOpen] = useState(false)
@@ -425,12 +438,12 @@ export function DoctorWorkspacePage() {
 
   const isVisitAtReception = useMemo(() => {
     const s = (visit?.status || '').toLowerCase().trim();
-    return s === 'ready at reception' || 
-           s === 'ready for reception' || 
-           s === 'ready for payment' || 
-           s === 'completed' || 
-           s === 'paid' || 
-           searchParams.get('editTreatment') === 'true';
+    return s === 'ready at reception' ||
+      s === 'ready for reception' ||
+      s === 'ready for payment' ||
+      s === 'completed' ||
+      s === 'paid' ||
+      searchParams.get('editTreatment') === 'true';
   }, [visit?.status, searchParams])
 
   // External Doctor Advice & Medical Clearance State
@@ -506,6 +519,23 @@ export function DoctorWorkspacePage() {
     }
   }
 
+  const patientPendingSummary = useMemo(() => {
+    const summary = getPatientPendingVisitsSummary({
+      patientId: patient?.id,
+      visits,
+      payments,
+      excludeActiveVisitId: visitId,
+    });
+    const otherVisits = summary.pendingVisits.filter(pv => pv.visitId !== visitId);
+    return {
+      pendingBalance: otherVisits.reduce((sum, pv) => sum + pv.balance, 0),
+      totalBilled: otherVisits.reduce((sum, pv) => sum + pv.totalDue, 0),
+      totalPaid: otherVisits.reduce((sum, pv) => sum + pv.totalPaid, 0),
+      pendingVisitsCount: otherVisits.length,
+      pendingVisits: otherVisits,
+    };
+  }, [patient?.id, visitId, visits, payments])
+
   const handleDownloadReceipt = async (customAmt?: number) => {
     if (!visitId) {
       alert('Visit ID is missing.')
@@ -563,7 +593,7 @@ export function DoctorWorkspacePage() {
         try {
           const errJson = await response.json()
           if (errJson.error) errorMsg = errJson.error
-        } catch (_) {}
+        } catch (_) { }
         throw new Error(errorMsg)
       }
       const blob = await response.blob()
@@ -609,7 +639,7 @@ export function DoctorWorkspacePage() {
   const currentVisitTreatments = useMemo(() => {
     if (!treatmentPlan?.items || !visitId) return []
     const visitTime = visit?.createdAt ? new Date(visit.createdAt).getTime() - 1000 : 0
-    return treatmentPlan.items.filter((item: any) => 
+    return treatmentPlan.items.filter((item: any) =>
       item.completedVisitId === visitId ||
       (item.sessions && item.sessions.some((s: any) => s.visitId === visitId)) ||
       (visitTime > 0 && item.createdAt && new Date(item.createdAt).getTime() >= visitTime)
@@ -808,11 +838,13 @@ export function DoctorWorkspacePage() {
   const handleOpenPrescriptionModal = () => {
     reloadInventory().catch(console.error)
     resetPrescriptionToSaved()
+    setShowRxValidation(false)
     setPrescriptionModalOpen(true)
   }
 
   const handleClosePrescriptionModal = () => {
     resetPrescriptionToSaved()
+    setShowRxValidation(false)
     setPrescriptionModalOpen(false)
   }
 
@@ -889,9 +921,15 @@ export function DoctorWorkspacePage() {
     }
   };
 
+  const rxItemsMissingInstructions = activePrescription.filter(itemNeedsInstructions)
+
   const handleSavePrescription = async () => {
     if (!visitId || activePrescription.length === 0) {
       setPrescriptionModalOpen(false)
+      return
+    }
+    if (rxItemsMissingInstructions.length > 0) {
+      setShowRxValidation(true)
       return
     }
     if (isSavingPrescription) return
@@ -919,6 +957,7 @@ export function DoctorWorkspacePage() {
         })
       })
       if (result.success) {
+        setShowRxValidation(false)
         setPrescriptionModalOpen(false)
       } else {
         alert('Failed to save prescription: ' + result.error)
@@ -1120,10 +1159,10 @@ export function DoctorWorkspacePage() {
 
   const handleAddMedicine = (med: Medicine) => {
     if (activePrescription.some(item => item.id === med.id)) return
-    const initialDosage = '1 Tablet'
-    const initialDuration = '5 days'
+    const initialDosage = (med.form || '').trim() || 'Tablet'
+    const initialDuration = isNoDurationItem(med.form, initialDosage) ? '' : '5 days'
     const initialInstructions = ''
-    const initialQty = calculatePrescriptionQuantity(initialDosage, initialDuration, initialInstructions)
+    const initialQty = calculatePrescriptionQuantity(med.form || initialDosage, initialDuration, initialInstructions)
 
     const newItem: PrescriptionLineItem = {
       id: med.id,
@@ -1412,11 +1451,10 @@ export function DoctorWorkspacePage() {
                                 </div>
                               ) : (item.status === 'Planned' || item.status === 'In Progress') ? (
                                 <div className="mt-1 flex flex-wrap gap-1">
-                                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
-                                    item.status === 'In Progress'
-                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                      : 'bg-sky-50 text-sky-700 border-sky-200'
-                                  }`}>
+                                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${item.status === 'In Progress'
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : 'bg-sky-50 text-sky-700 border-sky-200'
+                                    }`}>
                                     {item.status} ({(item.sessions || []).filter((s: any) => s.status === 'Completed').length}/{item.totalSittings || 1} sittings)
                                   </span>
                                 </div>
@@ -1444,8 +1482,13 @@ export function DoctorWorkspacePage() {
                       </div>
                     )}
                   </div>
-                  <div className="pt-2 border-t border-slate-200/60">
-                    <div><strong className="text-slate-900">Treatment Fee:</strong> ₹{treatmentFee}</div>
+                  <div className="pt-2 border-t border-slate-200/60 space-y-1">
+                    <div><strong className="text-slate-900">Treatment Fee (New Today):</strong> ₹{treatmentFee}</div>
+                    {patientPendingSummary.pendingBalance > 0 && (
+                      <div className="text-xs text-amber-800 font-semibold">
+                        Previous Pending Balance Due: ₹{patientPendingSummary.pendingBalance.toLocaleString('en-IN')}
+                      </div>
+                    )}
                   </div>
 
                   {/* Separate Treatment Fee Waiver Reason strictly on Treatment Plan card */}
@@ -1555,15 +1598,14 @@ export function DoctorWorkspacePage() {
                                 </div>
                               )}
                             </div>
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                              adv.status === 'CLEARED'
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : adv.status === 'CLEARED_WITH_PRECAUTIONS'
-                                  ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                                  : adv.status === 'CONTRAINDICATED'
-                                    ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                                    : 'bg-sky-100 text-sky-800 border border-sky-300'
-                            }`}>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${adv.status === 'CLEARED'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                              : adv.status === 'CLEARED_WITH_PRECAUTIONS'
+                                ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                : adv.status === 'CONTRAINDICATED'
+                                  ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                  : 'bg-sky-100 text-sky-800 border border-sky-300'
+                              }`}>
                               {adv.status === 'CLEARED'
                                 ? 'Cleared'
                                 : adv.status === 'CLEARED_WITH_PRECAUTIONS'
@@ -1601,7 +1643,7 @@ export function DoctorWorkspacePage() {
                     <thead className="text-xs text-slate-500 uppercase border-b border-slate-200/60">
                       <tr>
                         <th className="pb-2 font-semibold">Medicine</th>
-                        <th className="pb-2 font-semibold">Dosage</th>
+                        <th className="pb-2 font-semibold">Type</th>
                         <th className="pb-2 font-semibold">Qty</th>
                       </tr>
                     </thead>
@@ -1706,147 +1748,147 @@ export function DoctorWorkspacePage() {
                   setIsCheckingCompletion(true);
                   try {
                     const hasMedicines = (prescription && prescription.items && prescription.items.length > 0) || activePrescription.length > 0
-                  if (!hasMedicines) {
-                    const res = await MySwal.fire({
-                      title: 'No Medicines Prescribed',
-                      text: 'You have not given any medicine for this patient. Do you still want to continue or cancel?',
-                      icon: 'warning',
-                      showCancelButton: true,
-                      confirmButtonText: 'Yes, Continue',
-                      cancelButtonText: 'Cancel & Add Medicine',
-                      confirmButtonColor: '#4f46e5', // indigo-600
-                      cancelButtonColor: '#94a3b8', // slate-400
-                      customClass: {
-                        popup: 'rounded-2xl',
-                        confirmButton: 'rounded-lg font-semibold px-6 py-2.5',
-                        cancelButton: 'rounded-lg font-semibold px-6 py-2.5'
-                      }
-                    })
-                    if (!res.isConfirmed) {
-                      return
-                    }
-
-                    // Ask for the clinical reason why no medicines were prescribed
-                    const reasonRes = await MySwal.fire({
-                      title: 'Reason for No Medication',
-                      text: 'Please select why no medicines are prescribed for this visit:',
-                      icon: 'question',
-                      input: 'select',
-                      inputOptions: {
-                        'Routine checkup / No medication needed': 'Routine checkup / No medication needed',
-                        'Procedure completed under local anesthesia only (No post-op meds required)': 'Procedure completed under local anesthesia only (No post-op meds required)',
-                        'Patient already on existing medication': 'Patient already on existing medication',
-                        'Referred to specialist / external facility': 'Referred to specialist / external facility',
-                        'Diagnostic only (X-ray / Consultation / Impressions)': 'Diagnostic only (X-ray / Consultation / Impressions)',
-                        'Patient declined medication': 'Patient declined medication',
-                        'Other': 'Other (Clinical judgement)'
-                      },
-                      inputPlaceholder: 'Select a reason...',
-                      showCancelButton: true,
-                      confirmButtonText: 'Continue',
-                      cancelButtonText: 'Cancel',
-                      confirmButtonColor: '#4f46e5',
-                      cancelButtonColor: '#94a3b8',
-                      inputValidator: (value) => {
-                        if (!value) {
-                          return 'Please select a reason to proceed'
+                    if (!hasMedicines) {
+                      const res = await MySwal.fire({
+                        title: 'No Medicines Prescribed',
+                        text: 'You have not given any medicine for this patient. Do you still want to continue or cancel?',
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonText: 'Yes, Continue',
+                        cancelButtonText: 'Cancel & Add Medicine',
+                        confirmButtonColor: '#4f46e5', // indigo-600
+                        cancelButtonColor: '#94a3b8', // slate-400
+                        customClass: {
+                          popup: 'rounded-2xl',
+                          confirmButton: 'rounded-lg font-semibold px-6 py-2.5',
+                          cancelButton: 'rounded-lg font-semibold px-6 py-2.5'
                         }
-                        return null
-                      },
-                      customClass: {
-                        popup: 'rounded-2xl',
-                        confirmButton: 'rounded-lg font-semibold px-6 py-2.5',
-                        cancelButton: 'rounded-lg font-semibold px-6 py-2.5',
-                        input: 'rounded-lg border-slate-200 text-sm'
-                      }
-                    })
-
-                    if (!reasonRes.isConfirmed || !reasonRes.value) {
-                      return
-                    }
-
-                    const selectedReason = reasonRes.value === 'Other' ? 'Other clinical judgement' : reasonRes.value
-                    const noMedNote = `[No Medication Prescribed: ${selectedReason}]`
-
-                    // Update notes in state and persist to consultation record
-                    const updatedNotes = notes ? (notes.includes('[No Medication Prescribed:') ? notes.replace(/\[No Medication Prescribed:[^\]]+\]/, noMedNote) : `${notes}\n\n${noMedNote}`) : noMedNote
-                    setNotes(updatedNotes)
-
-                    if (visitId && consultation) {
-                      await saveConsultation(visitId, {
-                        reasonForVisit: reason || visit?.reasonForVisit || '',
-                        clinicalNotes: updatedNotes,
-                        consultationFee,
-                        treatmentFee
                       })
-                    }
-                  }
-
-                  // Procedure Check: Adding a procedure is mandatory unless clinical reason provided
-                  const hasProcedures = currentVisitTreatments.length > 0;
-                  const hasProcReason = Boolean(
-                    treatmentZeroReason?.trim() ||
-                    (consultation as any)?.treatmentWaiverReason?.trim() ||
-                    notes.includes('[No Procedure Added:')
-                  );
-
-                  if (!hasProcedures && !hasProcReason) {
-                    const procRes = await MySwal.fire({
-                      title: 'No Treatment Procedure Added',
-                      text: 'Adding a procedure is mandatory. If no dental procedure was done or planned for this visit, please select a reason to proceed:',
-                      icon: 'warning',
-                      input: 'select',
-                      inputOptions: {
-                        'Consultation / Examination Only': 'Consultation / Examination Only',
-                        'Diagnostic & Advice Only': 'Diagnostic & Advice Only',
-                        'Prescription & Medication Only': 'Prescription & Medication Only',
-                        'Patient Refused / Deferred Treatment': 'Patient Refused / Deferred Treatment',
-                        'Awaiting Diagnostics (X-Ray/Lab)': 'Awaiting Diagnostics (X-Ray/Lab)',
-                        'Referred to Specialist / External Facility': 'Referred to Specialist / External Facility',
-                        'Routine Follow-up / Post-op Review': 'Routine Follow-up / Post-op Review',
-                        'Other Clinical Judgement': 'Other Clinical Judgement'
-                      },
-                      inputPlaceholder: 'Select a reason...',
-                      showCancelButton: true,
-                      confirmButtonText: 'Continue',
-                      cancelButtonText: 'Cancel & Add Procedure',
-                      confirmButtonColor: '#0d9488',
-                      cancelButtonColor: '#94a3b8',
-                      inputValidator: (value) => {
-                        if (!value) {
-                          return 'Please select a reason to proceed';
-                        }
-                        return null;
-                      },
-                      customClass: {
-                        popup: 'rounded-2xl',
-                        confirmButton: 'rounded-lg font-semibold px-6 py-2.5',
-                        cancelButton: 'rounded-lg font-semibold px-6 py-2.5',
-                        input: 'rounded-lg border-slate-200 text-sm'
+                      if (!res.isConfirmed) {
+                        return
                       }
-                    });
 
-                    if (!procRes.isConfirmed || !procRes.value) {
-                      setTreatmentModalOpen(true);
-                      return;
+                      // Ask for the clinical reason why no medicines were prescribed
+                      const reasonRes = await MySwal.fire({
+                        title: 'Reason for No Medication',
+                        text: 'Please select why no medicines are prescribed for this visit:',
+                        icon: 'question',
+                        input: 'select',
+                        inputOptions: {
+                          'Routine checkup / No medication needed': 'Routine checkup / No medication needed',
+                          'Procedure completed under local anesthesia only (No post-op meds required)': 'Procedure completed under local anesthesia only (No post-op meds required)',
+                          'Patient already on existing medication': 'Patient already on existing medication',
+                          'Referred to specialist / external facility': 'Referred to specialist / external facility',
+                          'Diagnostic only (X-ray / Consultation / Impressions)': 'Diagnostic only (X-ray / Consultation / Impressions)',
+                          'Patient declined medication': 'Patient declined medication',
+                          'Other': 'Other (Clinical judgement)'
+                        },
+                        inputPlaceholder: 'Select a reason...',
+                        showCancelButton: true,
+                        confirmButtonText: 'Continue',
+                        cancelButtonText: 'Cancel',
+                        confirmButtonColor: '#4f46e5',
+                        cancelButtonColor: '#94a3b8',
+                        inputValidator: (value) => {
+                          if (!value) {
+                            return 'Please select a reason to proceed'
+                          }
+                          return null
+                        },
+                        customClass: {
+                          popup: 'rounded-2xl',
+                          confirmButton: 'rounded-lg font-semibold px-6 py-2.5',
+                          cancelButton: 'rounded-lg font-semibold px-6 py-2.5',
+                          input: 'rounded-lg border-slate-200 text-sm'
+                        }
+                      })
+
+                      if (!reasonRes.isConfirmed || !reasonRes.value) {
+                        return
+                      }
+
+                      const selectedReason = reasonRes.value === 'Other' ? 'Other clinical judgement' : reasonRes.value
+                      const noMedNote = `[No Medication Prescribed: ${selectedReason}]`
+
+                      // Update notes in state and persist to consultation record
+                      const updatedNotes = notes ? (notes.includes('[No Medication Prescribed:') ? notes.replace(/\[No Medication Prescribed:[^\]]+\]/, noMedNote) : `${notes}\n\n${noMedNote}`) : noMedNote
+                      setNotes(updatedNotes)
+
+                      if (visitId && consultation) {
+                        await saveConsultation(visitId, {
+                          reasonForVisit: reason || visit?.reasonForVisit || '',
+                          clinicalNotes: updatedNotes,
+                          consultationFee,
+                          treatmentFee
+                        })
+                      }
                     }
 
-                    const selectedProcReason = procRes.value;
-                    setTreatmentZeroReason(selectedProcReason);
-                    const noProcNote = `[No Procedure Added: ${selectedProcReason}]`;
-                    const procUpdatedNotes = notes ? (notes.includes('[No Procedure Added:') ? notes.replace(/\[No Procedure Added:[^\]]+\]/, noProcNote) : `${notes}\n\n${noProcNote}`) : noProcNote;
-                    setNotes(procUpdatedNotes);
+                    // Procedure Check: Adding a procedure is mandatory unless clinical reason provided
+                    const hasProcedures = currentVisitTreatments.length > 0;
+                    const hasProcReason = Boolean(
+                      treatmentZeroReason?.trim() ||
+                      (consultation as any)?.treatmentWaiverReason?.trim() ||
+                      notes.includes('[No Procedure Added:')
+                    );
 
-                    if (visitId && consultation) {
-                      await saveConsultation(visitId, {
-                        reasonForVisit: reason || visit?.reasonForVisit || '',
-                        clinicalNotes: procUpdatedNotes,
-                        consultationFee,
-                        treatmentFee,
-                        treatmentWaiverReason: selectedProcReason
+                    if (!hasProcedures && !hasProcReason) {
+                      const procRes = await MySwal.fire({
+                        title: 'No Treatment Procedure Added',
+                        text: 'Adding a procedure is mandatory. If no dental procedure was done or planned for this visit, please select a reason to proceed:',
+                        icon: 'warning',
+                        input: 'select',
+                        inputOptions: {
+                          'Consultation / Examination Only': 'Consultation / Examination Only',
+                          'Diagnostic & Advice Only': 'Diagnostic & Advice Only',
+                          'Prescription & Medication Only': 'Prescription & Medication Only',
+                          'Patient Refused / Deferred Treatment': 'Patient Refused / Deferred Treatment',
+                          'Awaiting Diagnostics (X-Ray/Lab)': 'Awaiting Diagnostics (X-Ray/Lab)',
+                          'Referred to Specialist / External Facility': 'Referred to Specialist / External Facility',
+                          'Routine Follow-up / Post-op Review': 'Routine Follow-up / Post-op Review',
+                          'Other Clinical Judgement': 'Other Clinical Judgement'
+                        },
+                        inputPlaceholder: 'Select a reason...',
+                        showCancelButton: true,
+                        confirmButtonText: 'Continue',
+                        cancelButtonText: 'Cancel & Add Procedure',
+                        confirmButtonColor: '#0d9488',
+                        cancelButtonColor: '#94a3b8',
+                        inputValidator: (value) => {
+                          if (!value) {
+                            return 'Please select a reason to proceed';
+                          }
+                          return null;
+                        },
+                        customClass: {
+                          popup: 'rounded-2xl',
+                          confirmButton: 'rounded-lg font-semibold px-6 py-2.5',
+                          cancelButton: 'rounded-lg font-semibold px-6 py-2.5',
+                          input: 'rounded-lg border-slate-200 text-sm'
+                        }
                       });
+
+                      if (!procRes.isConfirmed || !procRes.value) {
+                        setTreatmentModalOpen(true);
+                        return;
+                      }
+
+                      const selectedProcReason = procRes.value;
+                      setTreatmentZeroReason(selectedProcReason);
+                      const noProcNote = `[No Procedure Added: ${selectedProcReason}]`;
+                      const procUpdatedNotes = notes ? (notes.includes('[No Procedure Added:') ? notes.replace(/\[No Procedure Added:[^\]]+\]/, noProcNote) : `${notes}\n\n${noProcNote}`) : noProcNote;
+                      setNotes(procUpdatedNotes);
+
+                      if (visitId && consultation) {
+                        await saveConsultation(visitId, {
+                          reasonForVisit: reason || visit?.reasonForVisit || '',
+                          clinicalNotes: procUpdatedNotes,
+                          consultationFee,
+                          treatmentFee,
+                          treatmentWaiverReason: selectedProcReason
+                        });
+                      }
                     }
-                  }
 
                     if (!isHeadDoctor) {
                       setPaymentOwner('RECEPTION');
@@ -1884,7 +1926,7 @@ export function DoctorWorkspacePage() {
                 const cRes = await api.get<any>(`/api/consultations/visit/${visitId}`);
                 if (cRes?.treatmentFee !== undefined) setTreatmentFee(cRes.treatmentFee);
                 if (cRes?.treatmentWaiverReason !== undefined) setTreatmentZeroReason(cRes.treatmentWaiverReason || '');
-              } catch (e) {}
+              } catch (e) { }
             }
             if (patientId) {
               try {
@@ -1900,8 +1942,24 @@ export function DoctorWorkspacePage() {
           }
         }}>
           <DialogContent className="max-w-7xl w-[96vw] max-w-full max-h-[96vh] flex flex-col p-0 gap-0 bg-slate-50 overflow-hidden">
-            <DialogHeader className="px-3.5 sm:px-5 py-2.5 bg-white border-b border-slate-100 shrink-0">
-              <DialogTitle className="text-base font-bold text-slate-800">Treatment Plan</DialogTitle>
+            <DialogHeader className="px-3.5 sm:px-5 py-2.5 bg-white border-b border-slate-100 shrink-0 pr-12">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <DialogTitle className="text-base font-bold text-slate-800">Treatment Plan</DialogTitle>
+                {patientPendingSummary.pendingBalance > 0 && (
+                  <div
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 shadow-2xs"
+                    title="Unpaid balance from previous visits (collected at Reception)"
+                  >
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span className="text-xs font-bold">
+                      Pending Balance: ₹{patientPendingSummary.pendingBalance.toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[11px] font-medium text-amber-700 hidden sm:inline">
+                      (Paid ₹{patientPendingSummary.totalPaid.toLocaleString('en-IN')} of ₹{patientPendingSummary.totalBilled.toLocaleString('en-IN')})
+                    </span>
+                  </div>
+                )}
+              </div>
             </DialogHeader>
             <div className="p-2 sm:p-3 overflow-y-auto overflow-x-hidden flex-1 w-full min-w-0 [scrollbar-gutter:stable]">
               {treatmentModalOpen && (
@@ -1911,6 +1969,7 @@ export function DoctorWorkspacePage() {
                   patientAge={patient.age}
                   currentVisitId={visitId!}
                   treatmentFee={treatmentFee}
+                  previousPendingBalance={patientPendingSummary.pendingBalance}
                   isFeeLocked={isVisitAtReception && !isHeadDoctor}
                   isAdminFeeEditable={isVisitAtReception && isHeadDoctor}
                   initialTreatmentZeroReason={treatmentZeroReason}
@@ -1979,8 +2038,8 @@ export function DoctorWorkspacePage() {
                       const noProcNote = `[No Procedure Added: ${noProcedureReason}]`;
                       const updatedNotes = notes
                         ? (notes.includes('[No Procedure Added:')
-                            ? notes.replace(/\[No Procedure Added:[^\]]+\]/, noProcNote)
-                            : `${notes}\n\n${noProcNote}`)
+                          ? notes.replace(/\[No Procedure Added:[^\]]+\]/, noProcNote)
+                          : `${notes}\n\n${noProcNote}`)
                         : noProcNote;
                       setNotes(updatedNotes);
                       if (visitId) {
@@ -2039,7 +2098,7 @@ export function DoctorWorkspacePage() {
                         const cRes = await api.get<any>(`/api/consultations/visit/${visitId}`);
                         if (cRes?.treatmentFee !== undefined) setTreatmentFee(cRes.treatmentFee);
                         if (cRes?.treatmentWaiverReason !== undefined) setTreatmentZeroReason(cRes.treatmentWaiverReason || '');
-                      } catch (e) {}
+                      } catch (e) { }
                     }
                     if (patientId) {
                       try {
@@ -2103,11 +2162,10 @@ export function DoctorWorkspacePage() {
                             </div>
                           ) : (item.status === 'Planned' || item.status === 'In Progress') ? (
                             <div className="mt-1 flex flex-wrap gap-1">
-                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
-                                item.status === 'In Progress'
-                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                  : 'bg-sky-50 text-sky-700 border-sky-200'
-                              }`}>
+                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${item.status === 'In Progress'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-sky-50 text-sky-700 border-sky-200'
+                                }`}>
                                 {item.status} ({(item.sessions || []).filter((s: any) => s.status === 'Completed').length}/{item.totalSittings || 1} sittings)
                               </span>
                             </div>
@@ -2375,8 +2433,8 @@ export function DoctorWorkspacePage() {
                         setConsultationZeroError('');
                       }}
                       className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${consultationZeroReason === tag
-                          ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300'
+                        ? 'bg-amber-600 text-white border-amber-600 font-semibold shadow-xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300'
                         }`}
                     >
                       {tag}
@@ -2438,7 +2496,10 @@ export function DoctorWorkspacePage() {
 
         {/* Prescription Modal — DndContext lives INSIDE the Dialog to avoid portal issues */}
         <Dialog open={prescriptionModalOpen} onOpenChange={(open) => {
-          if (!open) resetPrescriptionToSaved()
+          if (!open) {
+            resetPrescriptionToSaved()
+            setShowRxValidation(false)
+          }
           setPrescriptionModalOpen(open)
         }}>
           <DialogContent className="max-w-5xl h-[90vh] flex flex-col p-0 gap-0">
@@ -2495,6 +2556,7 @@ export function DoctorWorkspacePage() {
                           <RxRow
                             key={item.id}
                             item={item}
+                            showValidation={showRxValidation}
                             onUpdateField={updateItemField}
                             onUpdateFields={updateItemFields}
                             onRemove={removeItem}
@@ -2507,17 +2569,27 @@ export function DoctorWorkspacePage() {
               </div>
             </DndContext>
 
-            <DialogFooter className="px-6 py-4 bg-white border-t border-slate-100 shrink-0">
-              <Button variant="outline" onClick={handleClosePrescriptionModal} disabled={isSavingPrescription}>Cancel</Button>
-              <Button
-                onClick={handleSavePrescription}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                disabled={activePrescription.length === 0}
-                loading={isSavingPrescription}
-                loadingText="Saving Prescription..."
-              >
-                Save Prescription ({activePrescription.length})
-              </Button>
+            <DialogFooter className="px-6 py-4 bg-white border-t border-slate-100 shrink-0 sm:justify-between items-center gap-3">
+              <div className="flex-1 text-left">
+                {showRxValidation && rxItemsMissingInstructions.length > 0 && (
+                  <p className="text-xs font-medium text-rose-600 flex items-center gap-1.5">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    Select instructions for: {rxItemsMissingInstructions.map(i => i.name).join(', ')}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button variant="outline" onClick={handleClosePrescriptionModal} disabled={isSavingPrescription}>Cancel</Button>
+                <Button
+                  onClick={handleSavePrescription}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                  disabled={activePrescription.length === 0}
+                  loading={isSavingPrescription}
+                  loadingText="Saving Prescription..."
+                >
+                  Save Prescription ({activePrescription.length})
+                </Button>
+              </div>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -2537,7 +2609,7 @@ export function DoctorWorkspacePage() {
                   <thead className="text-xs text-slate-500 uppercase border-b border-slate-200/60 bg-white/70">
                     <tr>
                       <th className="px-4 py-2.5 font-semibold">Medicine</th>
-                      <th className="px-3 py-2.5 font-semibold">Dosage</th>
+                      <th className="px-3 py-2.5 font-semibold">Type</th>
                       <th className="px-3 py-2.5 font-semibold">Qty</th>
                     </tr>
                   </thead>
@@ -2687,6 +2759,12 @@ export function DoctorWorkspacePage() {
                     <span>Treatment Fee:</span>
                     <span className="font-semibold text-slate-900">₹{treatmentFee || 0}</span>
                   </div>
+                  {patientPendingSummary.pendingBalance > 0 && (
+                    <div className="flex justify-between text-amber-700 font-semibold">
+                      <span>Previous Pending Balance:</span>
+                      <span>₹{patientPendingSummary.pendingBalance.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
                   {calculatedMedicineCost > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>Medicine Cost:</span>
@@ -2695,7 +2773,7 @@ export function DoctorWorkspacePage() {
                   )}
                   <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-sm text-indigo-700">
                     <span>Total Amount Due:</span>
-                    <span>₹{totalCalculatedDue}</span>
+                    <span>₹{(totalCalculatedDue + patientPendingSummary.pendingBalance).toLocaleString('en-IN')}</span>
                   </div>
                   {remainingBalance > 0 && (
                     <div className="flex justify-between text-amber-700 font-medium pt-1 text-[11px]">
@@ -2800,6 +2878,12 @@ export function DoctorWorkspacePage() {
                     <span>Treatment Fee:</span>
                     <span className="font-semibold text-slate-900">₹{treatmentFee || 0}</span>
                   </div>
+                  {patientPendingSummary.pendingBalance > 0 && (
+                    <div className="flex justify-between text-amber-700 font-semibold">
+                      <span>Previous Pending Balance:</span>
+                      <span>₹{patientPendingSummary.pendingBalance.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
                   {calculatedMedicineCost > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>Medicine Cost:</span>
@@ -2808,7 +2892,7 @@ export function DoctorWorkspacePage() {
                   )}
                   <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-sm text-indigo-700">
                     <span>Total Amount Due:</span>
-                    <span>₹{totalCalculatedDue}</span>
+                    <span>₹{(totalCalculatedDue + patientPendingSummary.pendingBalance).toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               )}

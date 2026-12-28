@@ -390,17 +390,27 @@ export function SvgBarChart({ data, horizontal = false, maxItems = 10, valuePref
   }
 
   // Premium Vertical Column Bar Chart
+  const formatAxisVal = (val: number) => {
+    if (val === 0) return ''
+    if (val >= 1000) {
+      const k = val / 1000
+      return `${valuePrefix}${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}k`
+    }
+    return `${valuePrefix}${val}`
+  }
+
   return (
     <div className="w-full flex flex-col pt-3 pb-1">
-      <div className="relative w-full min-h-[220px] flex items-end justify-center px-2 sm:px-4 pb-1 border-b border-slate-200/80">
+      {/* Chart Plot Area (Bars + Grid + Baseline) */}
+      <div className="relative w-full h-[185px] flex items-end px-2 sm:px-4 border-b border-slate-200/80">
         {/* Background Grid Lines & Y-Axis Scale */}
-        <div className="absolute inset-0 pointer-events-none flex flex-col justify-between pb-1 z-0">
+        <div className="absolute inset-0 pointer-events-none flex flex-col justify-between z-0">
           {[1, 0.66, 0.33, 0].map((ratio, i) => {
             const val = Math.round(ratio * maxVal)
             return (
               <div key={i} className="w-full flex items-center gap-2">
-                <span className="w-8 text-[10px] font-mono text-slate-400 text-right shrink-0 select-none">
-                  {val > 0 ? (valuePrefix ? `${valuePrefix}${val}` : val) : ''}
+                <span className="w-11 text-[10px] font-mono text-slate-400 text-right shrink-0 select-none">
+                  {formatAxisVal(val)}
                 </span>
                 <div className="w-full border-b border-dashed border-slate-100" />
               </div>
@@ -408,20 +418,20 @@ export function SvgBarChart({ data, horizontal = false, maxItems = 10, valuePref
           })}
         </div>
 
-        {/* Vertical Columns */}
-        <div className="relative z-10 w-full flex items-end justify-center gap-3 sm:gap-6 h-full pl-8">
+        {/* Vertical Bars (anchored on baseline, pills directly above each bar) */}
+        <div className="relative z-10 w-full flex items-end justify-center gap-3 sm:gap-5 h-full pl-12">
           {items.map((item, i) => {
             const val = Math.abs(item.value)
-            const hPct = val > 0 ? Math.max(10, Math.round((val / maxVal) * 82)) : 2
+            const barHeightPx = val > 0 ? Math.max(10, Math.round((val / maxVal) * 140)) : 3
             const barColor = item.color || '#0d9488'
 
             return (
               <div
                 key={i}
-                className="flex-1 max-w-[90px] sm:max-w-[110px] flex flex-col items-center h-full justify-end group transition-all"
+                className="flex-1 max-w-[90px] sm:max-w-[110px] flex flex-col items-center justify-end h-full group transition-all"
               >
-                {/* Value pill badge on top of bar */}
-                <div className="mb-2 shrink-0 transition-transform duration-200 group-hover:-translate-y-1">
+                {/* Value pill badge anchored directly above the bar */}
+                <div className="mb-1.5 shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5">
                   <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-mono font-bold shadow-xs whitespace-nowrap ${
                     val > 0 ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-400'
                   }`}>
@@ -430,34 +440,35 @@ export function SvgBarChart({ data, horizontal = false, maxItems = 10, valuePref
                 </div>
 
                 {/* The Column Bar */}
-                <div className="w-full flex items-end justify-center h-[135px]">
-                  <div
-                    className="w-full max-w-[42px] rounded-t-lg transition-all duration-500 shadow-sm group-hover:brightness-95 relative overflow-hidden"
-                    style={{
-                      height: `${hPct}%`,
-                      backgroundColor: val > 0 ? barColor : '#e2e8f0',
-                      minHeight: val > 0 ? '10px' : '2px'
-                    }}
-                  >
-                    {val > 0 && (
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/15 to-white/25 pointer-events-none" />
-                    )}
-                  </div>
-                </div>
-
-                {/* X-Axis Category/Item Label */}
-                <div className="mt-3 text-center w-full px-0.5">
-                  <span
-                    className="block text-xs font-semibold text-slate-700 leading-snug line-clamp-2 break-words group-hover:text-slate-900"
-                    title={item.label}
-                  >
-                    {item.label}
-                  </span>
+                <div
+                  className="w-full max-w-[42px] rounded-t-lg transition-all duration-500 shadow-sm group-hover:brightness-95 relative overflow-hidden shrink-0"
+                  style={{
+                    height: `${barHeightPx}px`,
+                    backgroundColor: val > 0 ? barColor : '#e2e8f0'
+                  }}
+                >
+                  {val > 0 && (
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/15 to-white/25 pointer-events-none" />
+                  )}
                 </div>
               </div>
             )
           })}
         </div>
+      </div>
+
+      {/* X-Axis Labels Row (Aligned below baseline so 1-line & 2-line labels never shift bars) */}
+      <div className="w-full flex items-start justify-center gap-3 sm:gap-5 px-2 sm:px-4 pl-14 sm:pl-16 pt-2.5">
+        {items.map((item, i) => (
+          <div key={i} className="flex-1 max-w-[90px] sm:max-w-[110px] text-center px-0.5">
+            <span
+              className="block text-xs font-semibold text-slate-700 leading-snug line-clamp-2 break-words"
+              title={item.label}
+            >
+              {item.label}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   )
@@ -471,27 +482,29 @@ export interface DonutSlice {
   value: number
   color: string
   count?: number
+  displayValue?: string
 }
 
 interface SvgDonutChartProps {
   data: DonutSlice[]
   centerLabel?: string
   centerSub?: string
+  size?: number
 }
 
-export function SvgDonutChart({ data, centerLabel, centerSub }: SvgDonutChartProps) {
+export function SvgDonutChart({ data, centerLabel, centerSub, size = 160 }: SvgDonutChartProps) {
   const total = data.reduce((sum, d) => sum + d.value, 0)
   if (total === 0) return null
 
-  const size = 160
-  const strokeWidth = 24
+  const isLarge = size >= 190
+  const strokeWidth = isLarge ? 28 : 24
   const radius = (size - strokeWidth) / 2
   const circ = 2 * Math.PI * radius
 
   let currentAngle = 0
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-center gap-6 py-2">
+    <div className={`flex flex-col sm:flex-row items-center justify-center ${isLarge ? 'gap-7 py-3' : 'gap-6 py-2'}`}>
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
           {data.map((slice, i) => {
@@ -516,26 +529,32 @@ export function SvgDonutChart({ data, centerLabel, centerSub }: SvgDonutChartPro
             )
           })}
         </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-base font-extrabold text-slate-900 tracking-tight leading-none">
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+          <span className={`${isLarge ? 'text-lg sm:text-xl' : 'text-base'} font-extrabold text-slate-900 tracking-tight leading-none`}>
             {centerLabel || total}
           </span>
-          {centerSub && <span className="text-[10px] font-semibold text-slate-400 mt-0.5">{centerSub}</span>}
+          {centerSub && (
+            <span className={`${isLarge ? 'text-[11px]' : 'text-[10px]'} font-semibold text-slate-400 mt-1`}>
+              {centerSub}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="space-y-2 text-xs w-full max-w-[200px]">
+      <div className={`${isLarge ? 'space-y-3 text-sm max-w-[270px]' : 'space-y-2 text-xs max-w-[230px]'} w-full`}>
         {data.map((slice, i) => {
           const pct = Math.round((slice.value / total) * 100)
           return (
             <div key={i} className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 truncate">
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: slice.color }} />
+                <span className={`${isLarge ? 'w-3 h-3' : 'w-2.5 h-2.5'} rounded-full shrink-0`} style={{ backgroundColor: slice.color }} />
                 <span className="text-slate-600 font-medium truncate">{slice.label}</span>
               </div>
               <div className="flex items-center gap-2 font-mono shrink-0">
-                <span className="font-bold text-slate-800">{slice.count !== undefined ? `${slice.count} tx` : `₹${slice.value.toLocaleString()}`}</span>
-                <span className="text-slate-400 text-[11px] font-normal">({pct}%)</span>
+                <span className="font-bold text-slate-800">
+                  {slice.displayValue ?? (slice.count !== undefined ? `${slice.count} tx` : slice.value.toLocaleString())}
+                </span>
+                <span className={`text-slate-400 ${isLarge ? 'text-xs' : 'text-[11px]'} font-normal`}>({pct}%)</span>
               </div>
             </div>
           )

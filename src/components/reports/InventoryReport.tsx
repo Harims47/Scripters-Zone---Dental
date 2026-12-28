@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { ArrowDownRight, ArrowUpRight, SlidersHorizontal, AlertCircle } from 'lucide-react'
 import { api } from '../../lib/api'
-import { formatDateTimeDMY } from '../../lib/dateFormat'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgBarChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -85,7 +85,6 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
   const rows = data?.data || []
   const s = data?.summary
 
-  // Stock In vs Stock Out Comparison Bar Chart
   const comparisonData = [
     {
       label: 'Stock In (Received)',
@@ -109,11 +108,11 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
 
   const columns: ColumnDef<InventoryMovementItem>[] = [
     {
-      header: () => <div className="text-left font-semibold text-slate-600">Date & Time</div>,
+      header: () => <div className="text-left font-semibold text-slate-600 whitespace-nowrap">Date</div>,
       accessorKey: 'dateTime',
       cell: ({ row }) => (
-        <span className="font-mono text-xs text-slate-600">
-          {formatDateTimeDMY(row.original.dateTime)}
+        <span className="font-mono text-xs text-slate-600 whitespace-nowrap">
+          {formatDateDMY(row.original.dateTime)}
         </span>
       )
     },
@@ -128,10 +127,10 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
       cell: ({ row }) => {
         const t = row.original.movementType
         let badge = <Badge variant="outline">{t}</Badge>
-        if (t === 'PURCHASE_RECEIPT') badge = <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200">Purchase Receipt</Badge>
+        if (t === 'PURCHASE_RECEIPT') badge = <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200">Stock Bill Receipt</Badge>
         else if (t === 'DISPENSING') badge = <Badge className="bg-rose-50 text-rose-700 border-rose-200">Dispensing</Badge>
         else if (t === 'ADJUSTMENT') badge = <Badge className="bg-amber-50 text-amber-700 border-amber-200">Adjustment</Badge>
-        return <div className="text-center">{badge}</div>
+        return <div className="text-center whitespace-nowrap">{badge}</div>
       }
     },
     {
@@ -141,7 +140,7 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
         const q = row.original.quantity
         const isPos = q > 0
         return (
-          <div className="text-center font-mono font-bold text-xs">
+          <div className="text-center font-mono font-bold text-xs whitespace-nowrap">
             <span className={isPos ? 'text-emerald-600' : 'text-rose-600'}>
               {isPos ? `+${q}` : q}
             </span>
@@ -157,7 +156,7 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
     {
       header: () => <div className="text-center font-semibold text-slate-600">Performed By</div>,
       accessorKey: 'performedBy',
-      cell: ({ row }) => <div className="text-center text-slate-600 text-xs">{row.original.performedBy}</div>
+      cell: ({ row }) => <div className="text-center text-slate-600 text-xs whitespace-nowrap">{row.original.performedBy}</div>
     },
     {
       header: () => <div className="text-left font-semibold text-slate-600">Reason / Notes</div>,
@@ -189,7 +188,7 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
           icon={ArrowDownRight}
           colorClass="text-emerald-600"
           bgClass="bg-emerald-100"
-          trendLabel="Purchase receipts"
+          trendLabel="Supplier bill stock receipts"
         />
         <KpiCard
           title="Stock Dispensed"
@@ -220,7 +219,7 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
       {/* Stock In vs Out Chart */}
       <ReportChartCard
         title="Stock Intake vs Outflow Velocity"
-        subtitle="Receipts vs patient dispensing consumption"
+        subtitle="Bill receipts vs patient dispensing consumption"
         loading={loading}
         empty={!loading && (s?.stockReceived === 0 && s?.stockDispensed === 0)}
       >
@@ -248,12 +247,12 @@ export function InventoryReport({ dateRange }: InventoryReportProps) {
           filterSlot={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={movementTypeFilter} onValueChange={setMovementTypeFilter}>
-                <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
+                <SelectTrigger className="h-9 w-[165px] bg-slate-50/50 border-slate-200 text-xs font-medium">
                   <SelectValue placeholder="All Movements" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Movements</SelectItem>
-                  <SelectItem value="PURCHASE_RECEIPT">Purchase Receipt</SelectItem>
+                  <SelectItem value="PURCHASE_RECEIPT">Stock Bill Receipt</SelectItem>
                   <SelectItem value="DISPENSING">Dispensing</SelectItem>
                   <SelectItem value="ADJUSTMENT">Adjustment</SelectItem>
                 </SelectContent>

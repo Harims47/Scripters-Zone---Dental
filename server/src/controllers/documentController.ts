@@ -136,7 +136,54 @@ function extractTreatmentBreakdowns(items: any[]): any[] {
   });
 }
 
-function resolveVisitTreatmentItems(visit: any): any[] {
+function getItemBreakdownTotal(item: any): number {
+  if (!item?.notes) return 0;
+  const match = item.notes.match(/\[Breakdown:\s*X-Ray:\s*₹?(\d*),\s*RCT:\s*₹?(\d*),\s*Crown:\s*₹?(\d*),\s*Scan:\s*₹?(\d*)\]/i);
+  if (!match) return 0;
+  return (parseInt(match[1], 10) || 0) + (parseInt(match[2], 10) || 0) + (parseInt(match[3], 10) || 0) + (parseInt(match[4], 10) || 0);
+}
+
+function resolveVisitTreatmentItems(visit: any, laterVisits: any[] = []): any[] {
+  const allItems: any[] = visit.patient?.treatmentPlan?.items || [];
+  const visitStartMs = visit.createdAt ? new Date(visit.createdAt).getTime() : 0;
+
+  // Determine earliest creation timestamp of any subsequent visit (e.g. today's new visit) so items
+  // created during a later visit are never attributed to an earlier pending visit.
+  const laterCutoffCandidates = laterVisits
+    .filter((lv) => {
+      if (!lv?.createdAt) return false;
+      const lvMs = new Date(lv.createdAt).getTime();
+      if (lvMs <= visitStartMs) return false;
+      return (lv.treatmentFee || 0) > 0;
+    })
+    .map((lv) => new Date(lv.createdAt).getTime() - 5000);
+  const futureCutoffMs = laterCutoffCandidates.length > 0 ? Math.min(...laterCutoffCandidates) : Number.MAX_SAFE_INTEGER;
+
+  // Items newly created during this visit's own window
+  const createdInThisVisit = visitStartMs > 0
+    ? allItems.filter((i: any) => {
+        const iMs = i.createdAt ? new Date(i.createdAt).getTime() : 0;
+        return iMs >= visitStartMs - 5000 && iMs < futureCutoffMs;
+      })
+    : [];
+
+  // Prefer newly created items for this visit when completed items were carried over from an earlier visit
+  // (e.g. yesterday's RCT completed today while Doctor added Extraction today for ₹1,000)
+  if ((visit.treatmentFee || 0) > 0 && createdInThisVisit.length > 0 && visit.completedTreatmentItems?.length > 0) {
+    const completedAllOlder = visit.completedTreatmentItems.every((ci: any) => {
+      const ciMs = ci.createdAt ? new Date(ci.createdAt).getTime() : 0;
+      const bdTotal = getItemBreakdownTotal(ci);
+      const isOlder = ciMs > 0 && ciMs < visitStartMs - 5000;
+      const paidHere = (visit.treatmentSessions || []).some(
+        (s: any) => s.treatmentPlanItemId === ci.id && (s.fee || 0) > 0
+      );
+      return isOlder && !paidHere && (bdTotal <= 0 || bdTotal > visit.treatmentFee);
+    });
+    if (completedAllOlder) {
+      return createdInThisVisit;
+    }
+  }
+
   if (visit.completedTreatmentItems && visit.completedTreatmentItems.length > 0) {
     return visit.completedTreatmentItems;
   }
@@ -147,23 +194,312 @@ function resolveVisitTreatmentItems(visit: any): any[] {
   ) {
     return visit.treatmentSessions.map((s: any) => s.treatmentPlanItem).filter(Boolean);
   }
-  if (visit.patient?.treatmentPlan?.items && visit.patient.treatmentPlan.items.length > 0) {
-    const allItems = visit.patient.treatmentPlan.items;
+  if (allItems.length > 0) {
     const visitLinked = allItems.filter((i: any) => i.completedVisitId === visit.id);
     if (visitLinked.length > 0) {
       return visitLinked;
     }
-    const visitDateStr = new Date(visit.createdAt).toISOString().split('T')[0];
-    const sameDayItems = allItems.filter((i: any) => {
-      const itemDateStr = new Date(i.createdAt).toISOString().split('T')[0];
-      return itemDateStr === visitDateStr;
-    });
-    if (sameDayItems.length > 0) {
-      return sameDayItems;
+    // Never pull earlier/unrelated treatment items when this visit has zero treatment fee
+    if ((visit.treatmentFee || 0) <= 0) {
+      return [];
     }
-    return allItems;
+    if (createdInThisVisit.length > 0) {
+      return createdInThisVisit;
+    }
+    const laterVisitIdSet = new Set(laterVisits.map((lv) => lv.id));
+    const eligiblePriorItems = allItems.filter((i: any) => {
+      const iMs = i.createdAt ? new Date(i.createdAt).getTime() : 0;
+      if (iMs >= futureCutoffMs) return false;
+      if (!i.completedVisitId || i.completedVisitId === visit.id) return true;
+      // Item belongs to this earlier visit even if it was finished during a subsequent follow-up visit
+      return laterVisitIdSet.has(i.completedVisitId);
+    });
+    if (eligiblePriorItems.length > 0) {
+      return eligiblePriorItems;
+    }
+    return allItems.filter((i: any) => !i.completedVisitId && (i.createdAt ? new Date(i.createdAt).getTime() < futureCutoffMs : true));
   }
   return [];
+}
+
+interface GroupedCheckoutPayment {
+  id: string;
+  sourceIds: string[];
+  sourceVisitIds: Set<string>;
+  collectedDuringVisitId: string | null;
+  method: string;
+  amount: number;
+  date: string;
+  createdAtMs: number;
+  notes?: string;
+  receiptNo: string;
+}
+
+const formatShortDateDMY = (value: Date | string | null | undefined): string => {
+  if (!value) return 'Earlier';
+  const d = value instanceof Date ? value : new Date(value);
+  if (isNaN(d.getTime())) return 'Earlier';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+};
+
+const computeVisitMedicineCost = (visit: any): number => {
+  if (!visit?.dispensing?.items) return 0;
+  return visit.dispensing.items.reduce(
+    (sum: number, item: any) =>
+      sum + ((item.dispensedQuantity ?? item.prescribedQuantity ?? 0) * (item.medicine?.unitPrice || 0)),
+    0
+  );
+};
+
+const groupCheckoutPaymentsList = (rawPayments: any[]): GroupedCheckoutPayment[] => {
+  const grouped: GroupedCheckoutPayment[] = [];
+  for (const p of rawPayments) {
+    const method = p.method || 'Cash';
+    const createdAtMs = p.createdAt ? new Date(p.createdAt).getTime() : 0;
+    const prev = grouped[grouped.length - 1];
+    const canMergeWithPrev = Boolean(
+      prev &&
+      p.collectedDuringVisitId &&
+      prev.collectedDuringVisitId === p.collectedDuringVisitId &&
+      prev.method === method &&
+      Math.abs(createdAtMs - prev.createdAtMs) <= 2000 &&
+      !prev.sourceVisitIds.has(p.visitId)
+    );
+
+    if (canMergeWithPrev && prev) {
+      prev.amount = Math.round((prev.amount + (p.amount || 0)) * 100) / 100;
+      prev.sourceIds.push(p.id);
+      prev.sourceVisitIds.add(p.visitId);
+      if (!prev.notes && p.notes) {
+        prev.notes = p.notes;
+      }
+    } else {
+      grouped.push({
+        id: p.id,
+        sourceIds: [p.id],
+        sourceVisitIds: new Set([p.visitId]),
+        collectedDuringVisitId: p.collectedDuringVisitId || null,
+        method,
+        amount: p.amount || 0,
+        date: p.date ? new Date(p.date).toISOString() : new Date(p.createdAt).toISOString(),
+        createdAtMs,
+        notes: p.notes || undefined,
+        receiptNo: p.id ? `RCPT-${p.id.substring(0, 8).toUpperCase()}` : 'RCPT'
+      });
+    }
+  }
+  return grouped;
+};
+
+async function resolveCheckoutFinancialsForVisit(visit: any) {
+  const consultationFee = visit.consultationFee || 0;
+  const treatmentFee = visit.treatmentFee || 0;
+  const calculatedMedicineCost = computeVisitMedicineCost(visit);
+  const medicineCost = visit.medicineCost ?? calculatedMedicineCost;
+  const discount = visit.discount || 0;
+
+  const grossTotal = Math.round((consultationFee + treatmentFee + medicineCost) * 100) / 100;
+  const netTotal = Math.max(0, Math.round((grossTotal - discount) * 100) / 100);
+  const currentVisitTotalDue = visit.amountDue != null && visit.amountDue > 0
+    ? Math.round(visit.amountDue)
+    : Math.round(netTotal);
+  const roundOff = Math.round((currentVisitTotalDue - netTotal) * 100) / 100;
+
+  const rawCheckoutPayments = await prisma.payment.findMany({
+    where: {
+      status: { in: ['Paid', 'Completed'] },
+      OR: [
+        { visitId: visit.id },
+        { collectedDuringVisitId: visit.id }
+      ]
+    },
+    orderBy: { createdAt: 'asc' }
+  });
+
+  // Merge same-transaction cross-visit split rows while keeping distinct methods/payments separate.
+  const groupedPayments = groupCheckoutPaymentsList(rawCheckoutPayments);
+
+  let previousBilledTotal = 0;
+  let earlierPaidTotal = 0;
+  let previousPendingAmount = 0;
+  const rawEarlierPayments: any[] = [];
+  const previousPendingDetails: Array<{
+    label: string;
+    visitDateLabel: string;
+    reasonForVisit: string;
+    amount: number;
+    totalBilled: number;
+    earlierPaid: number;
+    openingPending: number;
+    consultationFee: number;
+    treatmentFee: number;
+    medicineCost: number;
+    discount: number;
+    discountReason?: string;
+    treatments?: ReturnType<typeof extractTreatmentBreakdowns>;
+  }> = [];
+
+  if (visit.patientId && visit.paymentOwner !== 'DOCTOR') {
+    const earlierVisits = await prisma.visit.findMany({
+      where: {
+        patientId: visit.patientId,
+        id: { not: visit.id },
+        status: { not: 'CANCELLED' },
+        paymentOwner: { not: 'DOCTOR' },
+        createdAt: { lte: visit.createdAt }
+      },
+      include: {
+        payments: {
+          where: { status: { in: ['Paid', 'Completed'] } },
+          orderBy: { createdAt: 'asc' }
+        },
+        completedTreatmentItems: {
+          include: {
+            catalogItem: true,
+            labRequests: {
+              include: { lab: true }
+            }
+          }
+        },
+        treatmentSessions: {
+          include: {
+            treatmentPlanItem: {
+              include: {
+                catalogItem: true,
+                labRequests: {
+                  include: { lab: true }
+                }
+              }
+            }
+          }
+        },
+        dispensing: {
+          include: {
+            items: {
+              include: { medicine: true }
+            }
+          }
+        }
+      },
+      orderBy: { createdAt: 'asc' }
+    });
+
+    for (let evIdx = 0; evIdx < (earlierVisits as any[]).length; evIdx++) {
+      const pv = (earlierVisits as any[])[evIdx];
+      const laterVisitsForPv = [...(earlierVisits as any[]).slice(evIdx + 1), visit];
+      const paidDuringThisVisit = (pv.payments || []).some(
+        (p: any) => p.collectedDuringVisitId === visit.id
+      );
+      // Only include earlier visits that were still open entering this checkout OR settled during this checkout
+      if (pv.status === 'COMPLETED' && !paidDuringThisVisit) {
+        continue;
+      }
+
+      const pvMedCost = pv.medicineCost ?? computeVisitMedicineCost(pv);
+      const pvConsultFee = pv.consultationFee || 0;
+      const pvTreatFee = pv.treatmentFee || 0;
+      const pvDiscount = pv.discount || 0;
+      const pvGross = pvConsultFee + pvTreatFee + pvMedCost;
+      const pvNet = Math.max(0, Math.round((pvGross - pvDiscount) * 100) / 100);
+      const pvTotalDue = pv.amountDue != null && pv.amountDue > 0 ? Math.round(pv.amountDue) : Math.round(pvNet);
+
+      const earlierPaymentsForPv = (pv.payments || []).filter(
+        (p: any) => p.collectedDuringVisitId !== visit.id
+      );
+      const paidOutsideThisVisit = earlierPaymentsForPv
+        .reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
+
+      const openingBalance = Math.max(0, Math.round(pvTotalDue - paidOutsideThisVisit));
+      if (openingBalance >= 1) {
+        previousBilledTotal += pvTotalDue;
+        earlierPaidTotal += Math.round(paidOutsideThisVisit);
+        previousPendingAmount += openingBalance;
+        rawEarlierPayments.push(...earlierPaymentsForPv);
+
+        const pvTreatmentItems = pvTreatFee > 0
+          ? resolveVisitTreatmentItems({ ...pv, patient: visit.patient }, laterVisitsForPv)
+          : [];
+        const pvTreatments = extractTreatmentBreakdowns(pvTreatmentItems);
+
+        const visitDateLabel = formatShortDateDMY(pv.visitDate || pv.createdAt);
+        const reasonSuffix = pv.reasonForVisit ? ` - ${pv.reasonForVisit}` : '';
+        previousPendingDetails.push({
+          label: `Previous Visit Bill (${visitDateLabel}${reasonSuffix})`,
+          visitDateLabel,
+          reasonForVisit: pv.reasonForVisit || 'Earlier Visit',
+          amount: openingBalance,
+          totalBilled: pvTotalDue,
+          earlierPaid: Math.round(paidOutsideThisVisit),
+          openingPending: openingBalance,
+          consultationFee: pvConsultFee,
+          treatmentFee: pvTreatFee,
+          medicineCost: pvMedCost,
+          discount: pvDiscount,
+          discountReason: pv.discountReason || undefined,
+          treatments: pvTreatments.length > 0 ? pvTreatments : undefined
+        });
+      }
+    }
+  }
+
+  rawEarlierPayments.sort((a, b) => {
+    const aT = new Date(a.date || a.createdAt || 0).getTime();
+    const bT = new Date(b.date || b.createdAt || 0).getTime();
+    return aT - bT;
+  });
+  const groupedEarlierPayments = groupCheckoutPaymentsList(rawEarlierPayments);
+  const combinedPaymentHistory = [
+    ...groupedEarlierPayments.map((g) => ({
+      receiptNo: g.receiptNo,
+      date: g.date,
+      method: g.method,
+      amount: g.amount,
+      notes: g.notes
+    })),
+    ...groupedPayments.map((g) => ({
+      receiptNo: g.receiptNo,
+      date: g.date,
+      method: g.method,
+      amount: g.amount,
+      notes: g.notes
+    }))
+  ];
+
+  const combinedGrossTotal = Math.round((grossTotal + previousBilledTotal) * 100) / 100;
+  const grandTotal = Math.round(currentVisitTotalDue + previousBilledTotal);
+  const totalPaidInCheckout = groupedPayments.reduce((sum, g) => sum + g.amount, 0);
+  const totalPaidOverall = Math.round(earlierPaidTotal + totalPaidInCheckout);
+  const rawBalance = grandTotal - totalPaidOverall;
+  const combinedBalanceDue =
+    rawBalance <= 0 || (visit.status === 'COMPLETED' && rawBalance < 1 && previousPendingAmount === 0)
+      ? 0
+      : Math.max(0, Math.round(rawBalance));
+
+  return {
+    consultationFee,
+    treatmentFee,
+    medicineCost,
+    discount,
+    grossTotal,
+    combinedGrossTotal,
+    netTotal,
+    currentVisitTotalDue,
+    roundOff,
+    previousBilledTotal,
+    earlierPaidTotal,
+    previousPendingAmount,
+    previousPendingDetails,
+    groupedPayments,
+    combinedPaymentHistory,
+    totalPaidInCheckout,
+    totalPaidOverall,
+    grandTotal,
+    combinedTotalAmount: grandTotal,
+    combinedBalanceDue
+  };
 }
 
 export async function buildReceiptPDFBuffer(
@@ -243,63 +579,57 @@ export async function buildReceiptPDFBuffer(
     : (visit.auditAmount && visit.auditAmount > 0 ? visit.auditAmount : undefined);
   const isAudit = effectiveAuditAmount !== undefined && effectiveAuditAmount > 0;
 
-  const validPayments = (visit.payments || []).filter(
-    (p: any) => p.status === 'Paid' || p.status === 'Completed'
-  );
-
-  let payment = null;
-  let paymentIndex = -1;
-  if (requestedPaymentId) {
-    paymentIndex = validPayments.findIndex((p: any) => p.id === requestedPaymentId);
-    if (paymentIndex !== -1) {
-      payment = validPayments[paymentIndex];
-    }
-  }
-  if (!payment) {
-    payment = validPayments.length > 0 ? validPayments[validPayments.length - 1] : null;
-    paymentIndex = validPayments.length - 1;
-  }
-
-  if (!payment) {
-    if (isAudit) {
-      payment = {
-        id: `AUDIT-${visit.id.substring(0, 8)}`,
-        amount: effectiveAuditAmount,
-        method: 'Cash',
-        date: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        status: 'Paid',
-        notes: 'Doctor Workspace Verified Receipt'
-      };
-      paymentIndex = 0;
-    } else {
-      throw new Error('Payment is not completed. Cannot generate receipt.');
-    }
-  }
-
   let consultationFee = visit.consultationFee || 0;
   let treatmentFee = visit.treatmentFee || 0;
-
-  let calculatedMedicineCost = 0;
-  if (visit.dispensing && visit.dispensing.items) {
-    calculatedMedicineCost = visit.dispensing.items.reduce(
-      (sum: number, item: any) => sum + ((item.dispensedQuantity ?? item.prescribedQuantity ?? 0) * (item.medicine?.unitPrice || 0)),
-      0
-    );
-  }
-  let medicineCost = visit.medicineCost ?? calculatedMedicineCost;
+  let medicineCost = visit.medicineCost ?? computeVisitMedicineCost(visit);
   let discount = visit.discount || 0;
-  const itemizedTotal = Math.max(0, Math.round((consultationFee + treatmentFee + medicineCost - discount) * 100) / 100);
-  let totalAmount = visit.amountDue != null ? visit.amountDue : Math.round(itemizedTotal);
 
-  const priorPaid = validPayments.slice(0, paymentIndex).reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
-  let amountPaid = payment.amount;
-  let cumulativePaid = priorPaid + payment.amount;
-  let rawBalance = totalAmount - cumulativePaid;
-  let balanceDue = (rawBalance <= 0 || (visit.status === 'COMPLETED' && rawBalance < 1)) ? 0 : rawBalance;
-  let isPartial = balanceDue > 0;
+  let totalAmount = 0;
+  let amountPaid = 0;
+  let priorPaid = 0;
+  let cumulativePaid = 0;
+  let balanceDue = 0;
+  let isPartial = false;
+  let receiptNo = 'RCPT-001';
+  let paymentMethod = 'Cash';
+  let paymentDate = new Date().toISOString();
+  let paymentNotes: string | undefined;
+  let paymentNumber = 1;
+  let totalPaymentsCount = 1;
+  let previousBilledAmount = 0;
+  let earlierPaidAmount = 0;
+  let paidThisVisitAmount = 0;
+  let totalPaidOverall = 0;
+  let previousPendingAmount = 0;
+  let previousPendingDetails: Array<{
+    label: string;
+    visitDateLabel?: string;
+    reasonForVisit?: string;
+    amount: number;
+    totalBilled?: number;
+    earlierPaid?: number;
+    openingPending?: number;
+    consultationFee?: number;
+    treatmentFee?: number;
+    medicineCost?: number;
+    discount?: number;
+    discountReason?: string;
+    treatments?: ReturnType<typeof extractTreatmentBreakdowns>;
+  }> | undefined;
+  let paymentBreakdown: Array<{ receiptNo: string; date: string; method: string; amount: number; notes?: string }> | undefined;
 
   if (isAudit) {
+    const validPayments = (visit.payments || []).filter(
+      (p: any) => p.status === 'Paid' || p.status === 'Completed'
+    );
+    const auditPayment = {
+      id: `AUDIT-${visit.id.substring(0, 8)}`,
+      amount: effectiveAuditAmount!,
+      method: validPayments[0]?.method || 'Cash',
+      date: new Date().toISOString(),
+      notes: 'Doctor Workspace Verified Receipt'
+    };
+
     totalAmount = effectiveAuditAmount!;
     amountPaid = effectiveAuditAmount!;
     cumulativePaid = effectiveAuditAmount!;
@@ -319,11 +649,69 @@ export async function buildReceiptPDFBuffer(
       consultationFee = effectiveAuditAmount!;
       treatmentFee = 0;
     }
+
+    receiptNo = `RCPT-${auditPayment.id.substring(0, 8).toUpperCase()}`;
+    paymentMethod = auditPayment.method;
+    paymentDate = auditPayment.date;
+    paymentNotes = auditPayment.notes;
+  } else {
+    const financials = await resolveCheckoutFinancialsForVisit(visit);
+    if (financials.groupedPayments.length === 0) {
+      throw new Error('Payment is not completed. Cannot generate receipt.');
+    }
+
+    consultationFee = financials.consultationFee;
+    treatmentFee = financials.treatmentFee;
+    medicineCost = financials.medicineCost;
+    discount = financials.discount;
+    totalAmount = financials.grandTotal;
+    previousBilledAmount = financials.previousBilledTotal;
+    earlierPaidAmount = financials.earlierPaidTotal;
+    paidThisVisitAmount = financials.totalPaidInCheckout;
+    totalPaidOverall = financials.totalPaidOverall;
+    previousPendingAmount = financials.previousPendingAmount;
+    previousPendingDetails = financials.previousPendingDetails.length > 0 ? financials.previousPendingDetails : undefined;
+
+    if (requestedPaymentId) {
+      let paymentIndex = financials.groupedPayments.findIndex((g) => g.sourceIds.includes(requestedPaymentId));
+      if (paymentIndex === -1) {
+        paymentIndex = financials.groupedPayments.length - 1;
+      }
+      const selected = financials.groupedPayments[paymentIndex];
+      priorPaid = financials.groupedPayments
+        .slice(0, paymentIndex)
+        .reduce((sum, g) => sum + g.amount, 0);
+      amountPaid = selected.amount;
+      paidThisVisitAmount = priorPaid + amountPaid;
+      cumulativePaid = earlierPaidAmount + paidThisVisitAmount;
+      totalPaidOverall = cumulativePaid;
+      balanceDue = Math.max(0, totalAmount - cumulativePaid);
+      isPartial = balanceDue > 0;
+      receiptNo = selected.receiptNo;
+      paymentMethod = selected.method;
+      paymentDate = selected.date;
+      paymentNotes = selected.notes;
+      paymentNumber = paymentIndex + 1;
+      totalPaymentsCount = financials.groupedPayments.length;
+    } else {
+      const lastPayment = financials.groupedPayments[financials.groupedPayments.length - 1];
+      const uniqueMethods = Array.from(new Set(financials.groupedPayments.map((g) => g.method).filter(Boolean)));
+      priorPaid = 0;
+      amountPaid = financials.totalPaidInCheckout;
+      cumulativePaid = financials.totalPaidOverall;
+      balanceDue = financials.combinedBalanceDue;
+      isPartial = balanceDue > 0;
+      receiptNo = lastPayment.receiptNo;
+      paymentMethod = uniqueMethods.length > 0 ? uniqueMethods.join(' + ') : 'Cash';
+      paymentDate = lastPayment.date;
+      paymentNotes = financials.groupedPayments.map((g) => g.notes).filter(Boolean).join(' | ') || undefined;
+      paymentNumber = financials.groupedPayments.length;
+      totalPaymentsCount = financials.groupedPayments.length;
+      paymentBreakdown = financials.combinedPaymentHistory;
+    }
   }
 
   const branding = getClinicBranding();
-  const receiptNo = payment.id ? `RCPT-${payment.id.substring(0, 8).toUpperCase()}` : 'RCPT-001';
-
   const rawTreatmentItems = resolveVisitTreatmentItems(visit);
 
   const headDoctor = await resolveHeadDoctorDetails();
@@ -341,17 +729,25 @@ export async function buildReceiptPDFBuffer(
     medicineCost,
     discount: discount > 0 ? discount : undefined,
     discountReason: isAudit ? undefined : (visit.discountReason || undefined),
+    previousBilledAmount: previousBilledAmount > 0 ? previousBilledAmount : undefined,
+    earlierPaidAmount: earlierPaidAmount > 0 ? earlierPaidAmount : undefined,
+    paidThisVisitAmount: paidThisVisitAmount > 0 ? paidThisVisitAmount : undefined,
+    totalPaidOverall: totalPaidOverall > 0 ? totalPaidOverall : undefined,
+    previousPendingAmount: previousPendingAmount > 0 ? previousPendingAmount : undefined,
+    previousPendingDetails,
+    paymentBreakdown,
     totalAmount,
     amountPaid,
+    priorPaid: priorPaid > 0 ? priorPaid : undefined,
     cumulativePaid,
     balanceDue,
     isPartial,
-    paymentNumber: isAudit ? 1 : (paymentIndex >= 0 ? paymentIndex + 1 : 1),
-    totalPaymentsCount: isAudit ? 1 : Math.max(1, validPayments.length),
-    paymentMethod: payment.method || 'Cash',
-    paymentDate: payment.date ? new Date(payment.date).toISOString() : (payment.createdAt ? new Date(payment.createdAt).toISOString() : new Date().toISOString()),
-    paymentStatus: (totalAmount === 0 && amountPaid === 0) ? 'Nil Paid' : (isAudit ? 'Paid' : (isPartial ? 'Partially Paid' : 'Paid')),
-    paymentNotes: payment.notes || undefined,
+    paymentNumber,
+    totalPaymentsCount,
+    paymentMethod,
+    paymentDate,
+    paymentStatus: (totalAmount === 0 && amountPaid === 0 && totalPaidOverall === 0) ? 'Nil Paid' : (isAudit ? 'Paid' : (isPartial ? 'Partially Paid' : 'Paid')),
+    paymentNotes,
     receiptNo,
     receivedBy,
     doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
@@ -433,16 +829,11 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
     if (doctorStaff) doctorName = doctorStaff.name;
   }
 
-  const consultationFee = visit.consultationFee || 0;
-  const treatmentFee = visit.treatmentFee || 0;
-
-  let calculatedMedicineCost = 0;
   const medicines = (visit.dispensing?.items || [])
     .map((item: any) => {
       const qty = item.dispensedQuantity ?? item.prescribedQuantity ?? 0;
       const unitPrice = item.medicine?.unitPrice || 0;
       const total = qty * unitPrice;
-      calculatedMedicineCost += total;
       return {
         name: item.medicine?.name || 'Medicine',
         quantity: qty,
@@ -452,29 +843,17 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
     })
     .filter((m: any) => m.quantity > 0);
 
-  const medicineCost = visit.medicineCost ?? calculatedMedicineCost;
-  const discount = visit.discount || 0;
-  const grossTotal = Math.round((consultationFee + treatmentFee + medicineCost) * 100) / 100;
-  const netTotal = Math.max(0, Math.round((grossTotal - discount) * 100) / 100);
-  const totalAmount = visit.amountDue != null ? visit.amountDue : Math.round(netTotal);
-  const roundOff = Math.round((totalAmount - netTotal) * 100) / 100;
-
-  const validPayments = (visit.payments || []).filter((p: any) => p.status === 'Paid' || p.status === 'Completed');
-  const paidTotal = validPayments.reduce((sum: number, p: any) => sum + p.amount, 0);
-  const rawDue = totalAmount - paidTotal;
-  const amountDue = (rawDue <= 0 || (visit.status === 'COMPLETED' && rawDue < 1)) ? 0 : rawDue;
-
+  const financials = await resolveCheckoutFinancialsForVisit(visit);
   const rawTreatmentItems = resolveVisitTreatmentItems(visit);
   const treatments = extractTreatmentBreakdowns(rawTreatmentItems);
 
-  const payments = validPayments.map((p: any) => ({
-    receiptNo: p.id ? `RCPT-${p.id.substring(0, 8).toUpperCase()}` : 'RCPT',
-    date: p.date ? new Date(p.date).toISOString() : new Date(p.createdAt).toISOString(),
-    method: p.method || 'Cash',
-    amount: p.amount || 0
-  }));
+  const payments = financials.combinedPaymentHistory;
 
-  const status = deriveInvoicePaymentLabel(amountDue, paidTotal, totalAmount);
+  const status = deriveInvoicePaymentLabel(
+    financials.combinedBalanceDue,
+    financials.totalPaidOverall,
+    financials.grandTotal
+  );
   const invoiceNumber = `INV-${visit.id.substring(0, 8).toUpperCase()}`;
 
   const [branding, headDoctor] = [getClinicBranding(), await resolveHeadDoctorDetails()];
@@ -491,16 +870,21 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
     patientPhone: visit.patient.phone,
     doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
     headDoctor,
-    consultationFee,
-    treatmentFee,
-    medicineCost,
-    discount: discount > 0 ? discount : undefined,
+    consultationFee: financials.consultationFee,
+    treatmentFee: financials.treatmentFee,
+    medicineCost: financials.medicineCost,
+    discount: financials.discount > 0 ? financials.discount : undefined,
     discountReason: visit.discountReason || undefined,
-    subtotal: grossTotal,
-    roundOff: roundOff !== 0 ? roundOff : undefined,
-    totalAmount,
-    amountPaid: paidTotal,
-    amountDue,
+    previousBilledAmount: financials.previousBilledTotal > 0 ? financials.previousBilledTotal : undefined,
+    earlierPaidAmount: financials.earlierPaidTotal > 0 ? financials.earlierPaidTotal : undefined,
+    paidThisVisitAmount: financials.previousBilledTotal > 0 ? financials.totalPaidInCheckout : undefined,
+    previousPendingAmount: financials.previousPendingAmount > 0 ? financials.previousPendingAmount : undefined,
+    previousPendingDetails: financials.previousPendingDetails.length > 0 ? financials.previousPendingDetails : undefined,
+    subtotal: financials.combinedGrossTotal,
+    roundOff: financials.roundOff !== 0 ? financials.roundOff : undefined,
+    totalAmount: financials.grandTotal,
+    amountPaid: financials.totalPaidOverall,
+    amountDue: financials.combinedBalanceDue,
     status,
     treatments,
     medicines,

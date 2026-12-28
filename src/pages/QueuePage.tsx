@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, PlayCircle, Users, Tag, Edit2, Lock, Calendar } from 'lucide-react'
+import { Search, PlayCircle, Users, Tag, Edit2, Lock, Calendar, AlertCircle } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import { DataTableToolbar } from '../components/data-table/data-table-toolbar'
 import { DataTableEmpty } from '../components/data-table/data-table'
@@ -18,6 +18,7 @@ import { api } from '../lib/api'
 import { DiscountModal } from '../components/queue/DiscountModal'
 import { TreatmentPlanUI } from '../components/consultation/TreatmentPlanUI'
 import { parseReasonForVisit } from '../constants/visitReasons'
+import { getPatientPendingVisitsSummary } from '../lib/paymentStatus'
 
 type QueueRow = {
   id: string
@@ -40,7 +41,7 @@ type QueueRow = {
 
 
 export function QueuePage() {
-  const { queue, patients, visits, consultations, appointments, updateVisit, refreshClinicOperations } = useClinicContext()
+  const { queue, patients, visits, consultations, payments, appointments, updateVisit, refreshClinicOperations } = useClinicContext()
   const { currentUser } = useAuth()
   const canManageClinical = currentUser ? canAccessRoute(currentUser.role, '/doctor') : false
   const canEditLockedFee = ['Head Doctor', 'Admin', 'Super Admin'].includes(currentUser?.role || '')
@@ -114,16 +115,41 @@ export function QueuePage() {
         visitType,
         patientType,
         status: q.status,
-        consultationFee: v?.consultationFee || 0,
-        treatmentFee: v?.treatmentFee || 0,
-        medicineCost: v?.medicineCost || 0,
-        discount: v?.discount || 0,
-        discountReason: v?.discountReason || null,
-        amountDue: v?.amountDue || 0,
+        consultationFee: v?.consultationFee ?? (q as any).visit?.consultationFee ?? 0,
+        treatmentFee: v?.treatmentFee ?? (q as any).visit?.treatmentFee ?? 0,
+        medicineCost: v?.medicineCost ?? (q as any).visit?.medicineCost ?? 0,
+        discount: v?.discount ?? (q as any).visit?.discount ?? 0,
+        discountReason: v?.discountReason ?? (q as any).visit?.discountReason ?? null,
+        amountDue: v?.amountDue ?? (q as any).visit?.amountDue ?? 0,
         pendingTreatments: (q as any).pendingTreatments || []
       }
     })
   }, [activeQueueList, patients, visits, appointments])
+
+  const editTreatmentPendingSummary = useMemo(() => {
+    if (!editTreatmentRow) {
+      return { pendingBalance: 0, totalBilled: 0, totalPaid: 0, pendingVisitsCount: 0, pendingVisits: [] };
+    }
+    const summary = getPatientPendingVisitsSummary({
+      patientId: editTreatmentRow.patientId,
+      visits,
+      payments,
+      excludeActiveVisitId: editTreatmentRow.visitId,
+    });
+    const otherVisits = summary.pendingVisits.filter(pv => pv.visitId !== editTreatmentRow.visitId);
+    return {
+      pendingBalance: otherVisits.reduce((sum, pv) => sum + pv.balance, 0),
+      totalBilled: otherVisits.reduce((sum, pv) => sum + pv.totalDue, 0),
+      totalPaid: otherVisits.reduce((sum, pv) => sum + pv.totalPaid, 0),
+      pendingVisitsCount: otherVisits.length,
+      pendingVisits: otherVisits,
+    };
+  }, [editTreatmentRow, visits, payments]);
+
+  const editTreatmentVisitConsultation = useMemo(() => {
+    if (!editTreatmentRow) return undefined;
+    return consultations.find(c => c.visitId === editTreatmentRow.visitId);
+  }, [editTreatmentRow, consultations]);
 
   const handleApplyDiscount = async (discount: number, reason: string) => {
     if (!discountModalRow) return;
@@ -515,7 +541,7 @@ export function QueuePage() {
           }
         }}>
           <DialogContent className="max-w-7xl w-[96vw] max-w-full max-h-[96vh] flex flex-col p-0 gap-0 bg-slate-50 overflow-hidden">
-            <DialogHeader className="px-3.5 sm:px-5 py-2.5 bg-white border-b border-slate-100 shrink-0">
+            <DialogHeader className="px-3.5 sm:px-5 py-2.5 bg-white border-b border-slate-100 shrink-0 pr-12">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="space-y-0.5">
                   <DialogTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -539,6 +565,21 @@ export function QueuePage() {
                       : 'Add or update clinical procedures. Total treatment fee is locked and cannot be modified here.'}
                   </DialogDescription>
                 </div>
+
+                {editTreatmentPendingSummary.pendingBalance > 0 && (
+                  <div
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 shadow-2xs"
+                    title="Unpaid balance from previous visits (collected at Reception)"
+                  >
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span className="text-xs font-bold">
+                      Pending Balance: ₹{editTreatmentPendingSummary.pendingBalance.toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[11px] font-medium text-amber-700 hidden sm:inline">
+                      (Paid ₹{editTreatmentPendingSummary.totalPaid.toLocaleString('en-IN')} of ₹{editTreatmentPendingSummary.totalBilled.toLocaleString('en-IN')})
+                    </span>
+                  </div>
+                )}
               </div>
             </DialogHeader>
             <div className="p-2 sm:p-3 overflow-y-auto overflow-x-hidden flex-1 w-full min-w-0 [scrollbar-gutter:stable]">
@@ -547,6 +588,8 @@ export function QueuePage() {
                 patientId={editTreatmentRow.patientId}
                 currentVisitId={editTreatmentRow.visitId}
                 treatmentFee={editTreatmentRow.treatmentFee}
+                previousPendingBalance={editTreatmentPendingSummary.pendingBalance}
+                initialTreatmentZeroReason={editTreatmentVisitConsultation?.treatmentWaiverReason || undefined}
                 isFeeLocked={!canEditLockedFee}
                 isAdminFeeEditable={canEditLockedFee}
                 initialEdit={true}

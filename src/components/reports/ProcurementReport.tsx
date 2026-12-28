@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
-import { ShoppingBag, AlertCircle, FileText, CreditCard, DollarSign, FlaskConical, Building2 } from 'lucide-react'
+import { AlertCircle, FileText, CreditCard, DollarSign, FlaskConical, Building2 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDonutChart } from './ReportChartCard'
@@ -15,7 +15,6 @@ import type {
   ProcurementReportItem,
   ProcurementReportBillItem,
   ProcurementReportPaymentItem,
-  SupplierProcurementSummary,
   LabReportItem
 } from '../../types/reports'
 import type { DateRangeState } from './ReportDateRange'
@@ -30,6 +29,8 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
   const [error, setError] = useState<string | null>(null)
 
   const [activeTab, setActiveTab] = useState<'orders' | 'bills' | 'payments' | 'labOrders'>('orders')
+  const [search, setSearch] = useState('')
+  const [itemTypeFilter, setItemTypeFilter] = useState<'all' | 'medicine' | 'material'>('all')
   const [supplierFilter, setSupplierFilter] = useState('all')
   const [labFilter, setLabFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -54,6 +55,8 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       const params = new URLSearchParams()
       params.set('page', String(pagination.pageIndex + 1))
       params.set('limit', String(pagination.pageSize))
+      if (search.trim()) params.set('search', search.trim())
+      if (itemTypeFilter !== 'all') params.set('itemType', itemTypeFilter)
       if (supplierFilter !== 'all') params.set('supplierId', supplierFilter)
       if (statusFilter !== 'all') params.set('status', statusFilter)
       if (dateRange.startDate) params.set('startDate', dateRange.startDate)
@@ -68,7 +71,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
     } finally {
       setLoading(false)
     }
-  }, [dateRange.startDate, dateRange.endDate, pagination.pageIndex, pagination.pageSize, supplierFilter, statusFilter])
+  }, [dateRange.startDate, dateRange.endDate, pagination.pageIndex, pagination.pageSize, search, itemTypeFilter, supplierFilter, statusFilter])
 
   useEffect(() => {
     fetchData()
@@ -76,17 +79,19 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
 
   useEffect(() => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }))
-  }, [supplierFilter, labFilter, statusFilter, dateRange.startDate, dateRange.endDate, activeTab])
+  }, [search, itemTypeFilter, supplierFilter, labFilter, statusFilter, dateRange.startDate, dateRange.endDate, activeTab])
 
   const handleExport = async (format: 'pdf' | 'xlsx' | 'csv') => {
     try {
       const params = new URLSearchParams()
       params.set('format', format)
       params.set('section', activeTab)
+      if (search.trim()) params.set('search', search.trim())
       if (activeTab === 'labOrders') {
         if (labFilter !== 'all') params.set('labId', labFilter)
         if (statusFilter !== 'all') params.set('status', statusFilter)
       } else {
+        if (itemTypeFilter !== 'all') params.set('itemType', itemTypeFilter)
         if (supplierFilter !== 'all') params.set('supplierId', supplierFilter)
         if (statusFilter !== 'all') params.set('status', statusFilter)
       }
@@ -103,11 +108,16 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
   }
 
   const rows = data?.data || []
-  const bills = data?.bills || []
+  const bills = (data?.bills || []).filter(b => {
+    if (statusFilter === 'all') return true
+    if (statusFilter === 'Paid') return b.status === 'Paid'
+    if (statusFilter === 'Partial Payment') return b.status === 'Partial'
+    if (statusFilter === 'Unpaid') return b.status === 'Unpaid'
+    return true
+  })
   const payments = data?.payments || []
   const labOrders = data?.labOrders || []
   const s = data?.summary
-  const supplierRows = data?.supplierSummary || []
 
   const filteredLabOrders = labOrders.filter(item => {
     if (labFilter !== 'all' && item.labId !== labFilter) return false
@@ -122,20 +132,33 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
   const labOrdersCollected = s?.labOrdersCollected ?? labOrders.filter(o => o.status === 'Received' || o.status === 'Delivered').length
   const totalLabCount = s?.totalLabOrders ?? labOrders.length
 
-  // Donut data for PO status breakdown
+  // Donut data for Supplier Bill payment breakdown by ₹ amount (Paid vs Partial Payment vs Unpaid)
+  const billAmounts = s?.billStatusAmounts
+  const paidAmount = billAmounts?.Paid || 0
+  const partialAmount = billAmounts?.Partial || 0
+  const pendingAmount = billAmounts?.Unpaid || 0
   const donutData = [
-    { label: 'Draft', value: s?.draftPOs || 0, color: '#94a3b8' },
-    { label: 'Ordered', value: s?.orderedPOs || 0, color: '#3b82f6' },
-    { label: 'Partially Received', value: s?.partiallyReceivedPOs || 0, color: '#f59e0b' },
-    { label: 'Received', value: s?.receivedPOs || 0, color: '#10b981' },
-    { label: 'Cancelled', value: s?.cancelledPOs || 0, color: '#f43f5e' }
+    { label: 'Paid', value: paidAmount, displayValue: `₹${paidAmount.toLocaleString()}`, color: '#10b981' },
+    { label: 'Partial Payment', value: partialAmount, displayValue: `₹${partialAmount.toLocaleString()}`, color: '#f59e0b' },
+    { label: 'Unpaid', value: pendingAmount, displayValue: `₹${pendingAmount.toLocaleString()}`, color: '#f97316' }
   ].filter(d => d.value > 0)
 
   const poColumns: ColumnDef<ProcurementReportItem>[] = [
     {
-      header: () => <div className="text-left font-semibold text-slate-600">PO Number</div>,
+      header: () => <div className="text-left font-semibold text-slate-600">Bill / Ref #</div>,
       accessorKey: 'orderNumber',
-      cell: ({ row }) => <span className="font-mono text-xs font-semibold text-slate-900">{row.original.orderNumber}</span>
+      cell: ({ row }) => (
+        <div>
+          {row.original.invoiceNumber ? (
+            <>
+              <span className="font-mono text-xs font-bold text-slate-900">{row.original.invoiceNumber}</span>
+              <span className="block font-mono text-[10px] text-slate-400">{row.original.orderNumber}</span>
+            </>
+          ) : (
+            <span className="font-mono text-xs font-semibold text-slate-900">{row.original.orderNumber}</span>
+          )}
+        </div>
+      )
     },
     {
       header: () => <div className="text-left font-semibold text-slate-600">Supplier</div>,
@@ -143,7 +166,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       cell: ({ row }) => <span className="font-medium text-slate-800 text-xs">{row.original.supplierName}</span>
     },
     {
-      header: () => <div className="text-center font-semibold text-slate-600">Order Date</div>,
+      header: () => <div className="text-center font-semibold text-slate-600">Bill Date</div>,
       accessorKey: 'orderDate',
       cell: ({ row }) => (
         <span className="font-mono text-xs text-slate-600">
@@ -157,12 +180,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       cell: ({ row }) => <div className="text-center font-mono text-xs">{row.original.lineItemsCount}</div>
     },
     {
-      header: () => <div className="text-center font-semibold text-slate-600">Ordered Qty</div>,
-      accessorKey: 'orderedQuantity',
-      cell: ({ row }) => <div className="text-center font-mono text-xs font-medium">{row.original.orderedQuantity}</div>
-    },
-    {
-      header: () => <div className="text-center font-semibold text-slate-600">Received Qty</div>,
+      header: () => <div className="text-center font-semibold text-slate-600">Qty Received</div>,
       accessorKey: 'receivedQuantity',
       cell: ({ row }) => (
         <div className="text-center">
@@ -173,17 +191,23 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       )
     },
     {
-      header: () => <div className="text-right font-semibold text-slate-600">Total Value</div>,
+      header: () => <div className="text-right font-semibold text-slate-600">Bill Total</div>,
       accessorKey: 'totalCostValue',
-      cell: ({ row }) => <div className="text-right font-mono font-bold text-slate-800 text-xs">₹{row.original.totalCostValue.toLocaleString()}</div>
+      cell: ({ row }) => {
+        const val = row.original.billedAmount ?? row.original.totalCostValue;
+        return <div className="text-right font-mono font-bold text-slate-800 text-xs">₹{val.toLocaleString()}</div>;
+      }
     },
     {
       header: () => <div className="text-center font-semibold text-slate-600">Status</div>,
       accessorKey: 'status',
       cell: ({ row }) => {
-        const st = row.original.status
+        const st = row.original.paymentStatus || row.original.status
         let badge = <Badge variant="outline">{st}</Badge>
-        if (st === 'Received') badge = <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Collected</Badge>
+        if (st === 'Paid') badge = <Badge className="bg-teal-100 text-teal-800 border-teal-200">Paid</Badge>
+        else if (st === 'Partial Payment') badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Partial Payment</Badge>
+        else if (st === 'Unpaid') badge = <Badge className="bg-orange-100 text-orange-800 border-orange-200">Unpaid</Badge>
+        else if (st === 'Received') badge = <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Collected</Badge>
         else if (st === 'Partially Received') badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Partially Collected</Badge>
         else if (st === 'Ordered') badge = <Badge className="bg-blue-100 text-blue-800 border-blue-200">Waiting for Receive</Badge>
         else if (st === 'Cancelled') badge = <Badge className="bg-rose-100 text-rose-800 border-rose-200">Cancelled</Badge>
@@ -229,8 +253,8 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
         const st = row.original.status
         let badge = <Badge variant="outline">{st}</Badge>
         if (st === 'Paid') badge = <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Paid</Badge>
-        else if (st === 'Partial') badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Partial</Badge>
-        else if (st === 'Unpaid') badge = <Badge className="bg-rose-100 text-rose-800 border-rose-200">Unpaid</Badge>
+        else if (st === 'Partial') badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Partial Payment</Badge>
+        else if (st === 'Unpaid') badge = <Badge className="bg-orange-100 text-orange-800 border-orange-200">Unpaid</Badge>
         return <div className="text-center">{badge}</div>
       }
     }
@@ -274,53 +298,6 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       header: () => <div className="text-left font-semibold text-slate-600">Notes</div>,
       accessorKey: 'notes',
       cell: ({ row }) => <span className="text-xs text-slate-500 italic">{row.original.notes || '—'}</span>
-    }
-  ]
-
-  const supplierColumns: ColumnDef<SupplierProcurementSummary>[] = [
-    {
-      header: () => <div className="text-left font-semibold text-slate-600">Supplier</div>,
-      accessorKey: 'supplierName',
-      cell: ({ row }) => <span className="font-semibold text-slate-900 text-xs">{row.original.supplierName}</span>
-    },
-    {
-      header: () => <div className="text-left font-semibold text-slate-600">Contact</div>,
-      accessorKey: 'contactPerson',
-      cell: ({ row }) => (
-        <div className="text-xs text-slate-600">
-          <span>{row.original.contactPerson}</span>
-          {row.original.phone !== '—' && <span className="block font-mono text-[10px] text-slate-400">{row.original.phone}</span>}
-        </div>
-      )
-    },
-    {
-      header: () => <div className="text-center font-semibold text-slate-600">Total POs</div>,
-      accessorKey: 'totalPOs',
-      cell: ({ row }) => <div className="text-center font-mono font-bold text-xs">{row.original.totalPOs}</div>
-    },
-    {
-      header: () => <div className="text-center font-semibold text-slate-600">Ordered Qty</div>,
-      accessorKey: 'totalItemsOrdered',
-      cell: ({ row }) => <div className="text-center font-mono text-xs">{row.original.totalItemsOrdered}</div>
-    },
-    {
-      header: () => <div className="text-center font-semibold text-slate-600">Received Qty</div>,
-      accessorKey: 'totalItemsReceived',
-      cell: ({ row }) => <div className="text-center font-mono text-xs font-semibold text-emerald-700">{row.original.totalItemsReceived}</div>
-    },
-    {
-      header: () => <div className="text-right font-semibold text-slate-600">Purchase Value</div>,
-      accessorKey: 'totalPurchaseValue',
-      cell: ({ row }) => <div className="text-right font-mono font-bold text-slate-900 text-xs">₹{row.original.totalPurchaseValue.toLocaleString()}</div>
-    },
-    {
-      header: () => <div className="text-center font-semibold text-slate-600">Last Order</div>,
-      accessorKey: 'lastOrderDate',
-      cell: ({ row }) => (
-        <span className="font-mono text-xs text-slate-500">
-          {row.original.lastOrderDate ? formatDateDMY(row.original.lastOrderDate) : '—'}
-        </span>
-      )
     }
   ]
 
@@ -433,7 +410,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
   return (
     <div className="space-y-6">
       {/* Financial & Procurement KPI Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           title="Total Billed (Invoices)"
           value={loading ? '...' : `₹${(s?.totalBilledAmount ?? 0).toLocaleString()}`}
@@ -459,14 +436,6 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
           trendLabel="Unpaid supplier liability"
         />
         <KpiCard
-          title="Total Purchase Orders"
-          value={loading ? '...' : (s?.totalPOs ?? 0)}
-          icon={ShoppingBag}
-          colorClass="text-teal-600"
-          bgClass="bg-teal-100"
-          trendLabel={`${s?.receivedPOs ?? 0} received`}
-        />
-        <KpiCard
           title="Dental Lab Orders"
           value={loading ? '...' : `${labOrdersCollected} Collected`}
           icon={FlaskConical}
@@ -476,17 +445,18 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
         />
       </div>
 
-      {/* PO Status Donut Chart */}
+      {/* Bill Payment Status Donut Chart */}
       <ReportChartCard
-        title="Purchase Order Status Distribution"
-        subtitle="Breakdown of purchase orders by fulfillment state"
+        title="Supplier Bill Payment Status"
+        subtitle="Breakdown of supplier invoices by payment amount"
         loading={loading}
         empty={!loading && donutData.length === 0}
       >
         <SvgDonutChart
           data={donutData}
-          centerLabel={String(s?.totalPOs || 0)}
-          centerSub="Total Orders"
+          centerLabel={`₹${(s?.totalBilledAmount ?? 0).toLocaleString()}`}
+          centerSub="Total Billed"
+          size={190}
         />
       </ReportChartCard>
 
@@ -494,15 +464,15 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
       <div className="bg-white rounded-2xl border border-slate-100 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] overflow-hidden">
         <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Procurement & Financial Records</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Filter records by supplier, fulfillment status, and export full reports.</p>
+            <h3 className="text-base font-bold text-slate-900">Bills, Stock & Financial Records</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Filter records by supplier, type, payment status, and export full reports.</p>
           </div>
           <div className="flex items-center gap-1 bg-slate-200/70 p-1 rounded-xl w-fit">
             <button
               onClick={() => setActiveTab('orders')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'orders' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              Purchase Orders ({s?.totalPOs ?? 0})
+              Medicine Stock ({s?.totalPOs ?? 0})
             </button>
             <button
               onClick={() => setActiveTab('bills')}
@@ -514,7 +484,7 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
               onClick={() => setActiveTab('payments')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'payments' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              Supplier Payments ({payments.length})
+              Supplier Settlements ({payments.length})
             </button>
             <button
               onClick={() => setActiveTab('labOrders')}
@@ -526,8 +496,9 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
         </div>
 
         <DataTableToolbar
-          searchQuery=""
-          onSearchChange={() => {}}
+          searchQuery={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search bill, invoice, supplier..."
           exportOptions={{
             pdf: true,
             excel: true,
@@ -566,6 +537,17 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
                 </>
               ) : (
                 <>
+                  <Select value={itemTypeFilter} onValueChange={(v) => setItemTypeFilter(v as 'all' | 'medicine' | 'material')}>
+                    <SelectTrigger className="h-9 w-[155px] bg-slate-50/50 border-slate-200 text-xs font-medium">
+                      <SelectValue placeholder="Medicine & Material" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Items</SelectItem>
+                      <SelectItem value="medicine">Medicine</SelectItem>
+                      <SelectItem value="material">Material</SelectItem>
+                    </SelectContent>
+                  </Select>
+
                   <Select value={supplierFilter} onValueChange={setSupplierFilter}>
                     <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
                       <SelectValue placeholder="All Suppliers" />
@@ -578,18 +560,16 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
                     </SelectContent>
                   </Select>
 
-                  {activeTab === 'orders' && (
+                  {(activeTab === 'orders' || activeTab === 'bills') && (
                     <Select value={statusFilter} onValueChange={setStatusFilter}>
-                      <SelectTrigger className="h-9 w-[160px] bg-slate-50/50 border-slate-200 text-xs font-medium">
+                      <SelectTrigger className="h-9 w-[170px] bg-slate-50/50 border-slate-200 text-xs font-medium">
                         <SelectValue placeholder="All Statuses" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="all">All Statuses</SelectItem>
-                        <SelectItem value="Draft">Draft</SelectItem>
-                        <SelectItem value="Ordered">Ordered</SelectItem>
-                        <SelectItem value="Partially Received">Partially Received</SelectItem>
-                        <SelectItem value="Received">Received</SelectItem>
-                        <SelectItem value="Cancelled">Cancelled</SelectItem>
+                        <SelectItem value="Paid">Paid</SelectItem>
+                        <SelectItem value="Unpaid">Unpaid</SelectItem>
+                        <SelectItem value="Partial Payment">Partial Payment</SelectItem>
                       </SelectContent>
                     </Select>
                   )}
@@ -668,29 +648,6 @@ export function ProcurementReport({ dateRange }: ProcurementReportProps) {
           )}
         </div>
       </div>
-
-      {/* Supplier Summary Table */}
-      {supplierRows.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.04)] overflow-hidden">
-          <div className="p-5 border-b border-slate-100 bg-slate-50/50">
-            <h3 className="text-base font-bold text-slate-900">Supplier Procurement Performance</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Purchasing volumes, quantities received, and spend by vendor.</p>
-          </div>
-          <div className="p-4">
-            <DataTable
-              columns={supplierColumns}
-              data={supplierRows}
-              loading={loading}
-              emptyState={
-                <DataTableEmpty
-                  title="No supplier summary available"
-                  description="No supplier orders in this timeframe."
-                />
-              }
-            />
-          </div>
-        </div>
-      )}
     </div>
   )
 }

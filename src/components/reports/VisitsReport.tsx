@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { KpiCard } from '../dashboard/dashboard-components'
 import { Calendar, Users, CheckCircle, XCircle, AlertCircle } from 'lucide-react'
 import { api } from '../../lib/api'
-import { formatDateTimeDMY } from '../../lib/dateFormat'
+import { formatDateDMY } from '../../lib/dateFormat'
 import { ReportChartCard, SvgDonutChart } from './ReportChartCard'
 import { DataTable, DataTableEmpty } from '../data-table/data-table'
 import { DataTableToolbar } from '../data-table/data-table-toolbar'
@@ -93,26 +93,31 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
 
   const columns: ColumnDef<VisitReportItem>[] = [
     {
-      header: () => <div className="text-left font-semibold text-slate-600">Patient</div>,
-      accessorKey: 'patientName',
+      header: () => <div className="text-left font-semibold text-slate-600 whitespace-nowrap">Visit Date</div>,
+      accessorKey: 'visitDateTime',
       cell: ({ row }) => (
-        <span className="font-semibold text-slate-900 block">{row.original.patientName}</span>
+        <div className="text-slate-600 text-xs font-mono whitespace-nowrap">
+          {formatDateDMY(row.original.visitDateTime)}
+        </div>
       )
     },
     {
-      header: () => <div className="text-center font-semibold text-slate-600">Visit Date & Time</div>,
-      accessorKey: 'visitDateTime',
+      header: () => <div className="text-left font-semibold text-slate-600">Patient</div>,
+      accessorKey: 'patientName',
       cell: ({ row }) => (
-        <div className="text-center text-slate-600 text-xs font-mono">
-          {formatDateTimeDMY(row.original.visitDateTime)}
-        </div>
+        <span className="font-semibold text-slate-900 text-xs whitespace-nowrap">{row.original.patientName}</span>
       )
+    },
+    {
+      header: () => <div className="text-left font-semibold text-slate-600">Doctor</div>,
+      accessorKey: 'doctorName',
+      cell: ({ row }) => <div className="text-slate-700 text-xs whitespace-nowrap">{row.original.doctorName}</div>
     },
     {
       header: () => <div className="text-center font-semibold text-slate-600">Type</div>,
       accessorKey: 'visitType',
       cell: ({ row }) => (
-        <div className="text-center">
+        <div className="text-center whitespace-nowrap">
           <Badge variant="outline" className={row.original.visitType === 'Appointment' ? 'text-indigo-600 border-indigo-200 bg-indigo-50' : 'text-slate-600'}>
             {row.original.visitType}
           </Badge>
@@ -120,73 +125,55 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
       )
     },
     {
-      header: () => <div className="text-center font-semibold text-slate-600">Doctor</div>,
-      accessorKey: 'doctorName',
-      cell: ({ row }) => <div className="text-center text-slate-700 text-xs">{row.original.doctorName}</div>
-    },
-    {
-      header: () => <div className="text-left font-semibold text-slate-600">Reason for Visit</div>,
-      accessorKey: 'reasonForVisit',
-      cell: ({ row }) => <div className="text-slate-600 text-xs truncate max-w-[160px]" title={row.original.reasonForVisit}>{row.original.reasonForVisit}</div>
-    },
-    {
       header: () => <div className="text-center font-semibold text-slate-600">Status</div>,
       accessorKey: 'status',
       cell: ({ row }) => {
-        const s = row.original.status
-        let badge = <Badge variant="outline">{s}</Badge>
-        if (s === 'COMPLETED') badge = <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Completed</Badge>
-        else if (s === 'CANCELLED') badge = <Badge className="bg-slate-100 text-slate-500 border-slate-200">Cancelled</Badge>
-        else badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Active</Badge>
-        return <div className="text-center">{badge}</div>
+        const st = row.original.status
+        let badge = <Badge variant="outline">{st.replace(/_/g, ' ')}</Badge>
+        if (st === 'COMPLETED' || st === 'PAID') {
+          badge = <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">Completed</Badge>
+        } else if (st === 'CANCELLED') {
+          badge = <Badge className="bg-slate-100 text-slate-500 border-slate-200">Cancelled</Badge>
+        } else if (st === 'READY_FOR_PAYMENT' || st === 'READY_FOR_RECEPTION') {
+          badge = <Badge className="bg-amber-100 text-amber-800 border-amber-200">Ready for Payment</Badge>
+        } else if (st === 'WITH_DOCTOR' || st === 'IN_PROGRESS') {
+          badge = <Badge className="bg-blue-100 text-blue-800 border-blue-200">In Consultation</Badge>
+        } else if (st === 'WAITING' || st === 'CHECKED_IN' || st === 'IN_QUEUE') {
+          badge = <Badge className="bg-sky-100 text-sky-800 border-sky-200">Waiting</Badge>
+        }
+        return <div className="text-center whitespace-nowrap">{badge}</div>
       }
     },
     {
-      header: () => <div className="text-center font-semibold text-slate-600">Payment Status</div>,
+      header: () => <div className="text-center font-semibold text-slate-600">Payment</div>,
       accessorKey: 'paymentStatus',
       cell: ({ row }) => {
         const ps = row.original.paymentStatus || '—'
         if (ps === '—') return <div className="text-center text-slate-400 text-xs">—</div>
         return (
-          <div className="text-center">
+          <div className="text-center whitespace-nowrap">
             <Badge className={getPaymentStatusBadgeClass(ps)}>{ps}</Badge>
           </div>
         )
       }
     },
     {
-      header: () => <div className="text-right font-semibold text-slate-600">Actual Amount</div>,
+      header: () => <div className="text-right font-semibold text-slate-600">Amount</div>,
       accessorKey: 'amountDue',
-      cell: ({ row }) => <div className="text-right font-medium text-slate-900 font-mono text-xs">₹{row.original.amountDue.toLocaleString()}</div>
-    },
-    {
-      header: () => <div className="text-right font-semibold text-indigo-700">Audit Amount</div>,
-      accessorKey: 'auditAmount',
-      cell: ({ row }) => {
-        const val = row.original.auditAmount;
-        return (
-          <div className="text-right font-semibold font-mono text-xs">
-            {val != null && val > 0 ? (
-              <span className="text-indigo-700 bg-indigo-50/80 px-1.5 py-0.5 rounded border border-indigo-200/80">
-                ₹{val.toLocaleString()}
-              </span>
-            ) : (
-              <span className="text-slate-400 font-normal">—</span>
-            )}
-          </div>
-        );
-      }
-    },
-    {
-      header: () => <div className="text-right font-semibold text-slate-600">Total Paid</div>,
-      accessorKey: 'totalPaid',
-      cell: ({ row }) => <div className="text-right font-medium text-emerald-600 font-mono text-xs">₹{row.original.totalPaid.toLocaleString()}</div>
+      cell: ({ row }) => (
+        <div className="text-right font-mono text-xs whitespace-nowrap">
+          <span className="font-semibold text-slate-900">₹{row.original.amountDue.toLocaleString()}</span>
+          {row.original.totalPaid > 0 && (
+            <span className="block text-[11px] text-emerald-600">Paid: ₹{row.original.totalPaid.toLocaleString()}</span>
+          )}
+        </div>
+      )
     },
     {
       header: () => <div className="text-right font-semibold text-slate-600">Balance</div>,
       accessorKey: 'balance',
       cell: ({ row }) => (
-        <div className={`text-right font-semibold font-mono text-xs ${row.original.balance > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+        <div className={`text-right font-semibold font-mono text-xs whitespace-nowrap ${row.original.balance > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
           ₹{row.original.balance.toLocaleString()}
         </div>
       )
@@ -208,8 +195,8 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
 
   const s = data?.summary
   const donutData = [
-    { label: 'Walk-ins', value: s?.walkIns || 0, color: '#0d9488' },
-    { label: 'Appointments', value: s?.appointments || 0, color: '#6366f1' }
+    { label: 'Walk-ins', value: s?.walkIns || 0, displayValue: `${s?.walkIns || 0}`, color: '#0d9488' },
+    { label: 'Appointments', value: s?.appointments || 0, displayValue: `${s?.appointments || 0}`, color: '#6366f1' }
   ]
 
   return (
@@ -292,7 +279,7 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
 
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-semibold">
-                <span className="text-amber-700">Active / In Progress ({Math.max(0, (s?.totalVisits || 0) - (s?.completed || 0) - (s?.cancelled || 0))})</span>
+                <span className="text-amber-700">In Progress / Pending ({Math.max(0, (s?.totalVisits || 0) - (s?.completed || 0) - (s?.cancelled || 0))})</span>
                 <span className="font-mono">{s?.totalVisits ? Math.round((Math.max(0, (s?.totalVisits || 0) - (s?.completed || 0) - (s?.cancelled || 0)) / s.totalVisits) * 100) : 0}%</span>
               </div>
               <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
@@ -362,7 +349,8 @@ export function VisitsReport({ dateRange }: VisitsReportProps) {
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
                   <SelectItem value="WAITING">Waiting</SelectItem>
-                  <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
+                  <SelectItem value="WITH_DOCTOR">In Consultation</SelectItem>
+                  <SelectItem value="READY_FOR_RECEPTION">Ready at Reception</SelectItem>
                   <SelectItem value="READY_FOR_PAYMENT">Ready for Payment</SelectItem>
                   <SelectItem value="COMPLETED">Completed</SelectItem>
                   <SelectItem value="CANCELLED">Cancelled</SelectItem>

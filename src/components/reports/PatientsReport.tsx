@@ -83,12 +83,14 @@ export function PatientsReport({ dateRange }: PatientsReportProps) {
   }
 
   const rows = data?.data || []
-  const newPatientsCount = rows.filter(r => r.patientType === 'New').length
-  const returningPatientsCount = rows.filter(r => r.patientType === 'Returning').length
+  const s = data?.summary
+
+  const newPatientsCount = s?.newPatients ?? rows.filter(r => r.patientType === 'New').length
+  const returningPatientsCount = s?.returningPatients ?? rows.filter(r => r.patientType === 'Returning').length
 
   const donutData = [
-    { label: 'New Patients', value: newPatientsCount, color: '#3b82f6' },
-    { label: 'Returning Patients', value: returningPatientsCount, color: '#0d9488' }
+    { label: 'New Patients', value: newPatientsCount, displayValue: `${newPatientsCount}`, color: '#3b82f6' },
+    { label: 'Returning Patients', value: returningPatientsCount, displayValue: `${returningPatientsCount}`, color: '#0d9488' }
   ].filter(d => d.value > 0)
 
   const columns: ColumnDef<PatientReportItem>[] = [
@@ -96,18 +98,18 @@ export function PatientsReport({ dateRange }: PatientsReportProps) {
       header: () => <div className="text-left font-semibold text-slate-600">Patient Name</div>,
       accessorKey: 'patientName',
       cell: ({ row }) => (
-        <span className="font-semibold text-slate-900 block">{row.original.patientName}</span>
+        <span className="font-semibold text-slate-900 whitespace-nowrap block">{row.original.patientName}</span>
       )
     },
     {
       header: () => <div className="text-left font-semibold text-slate-600">Phone</div>,
       accessorKey: 'phone',
-      cell: ({ row }) => <span className="font-mono text-xs text-slate-700">{row.original.phone}</span>
+      cell: ({ row }) => <span className="font-mono text-xs text-slate-700 whitespace-nowrap">{row.original.phone}</span>
     },
     {
       header: () => <div className="text-center font-semibold text-slate-600">Age / Gender</div>,
       accessorKey: 'age',
-      cell: ({ row }) => <div className="text-center text-xs text-slate-600">{row.original.age} yrs / {row.original.gender}</div>
+      cell: ({ row }) => <div className="text-center text-xs text-slate-600 whitespace-nowrap">{row.original.age ? `${row.original.age} yrs` : '—'} / {row.original.gender}</div>
     },
     {
       header: () => <div className="text-center font-semibold text-slate-600">Patient Type</div>,
@@ -115,7 +117,7 @@ export function PatientsReport({ dateRange }: PatientsReportProps) {
       cell: ({ row }) => {
         const isNew = row.original.patientType === 'New'
         return (
-          <div className="text-center">
+          <div className="text-center whitespace-nowrap">
             <Badge variant="outline" className={isNew ? 'bg-blue-50 text-blue-700 border-blue-200 font-semibold' : 'bg-slate-50 text-slate-700 border-slate-200'}>
               {row.original.patientType}
             </Badge>
@@ -132,7 +134,7 @@ export function PatientsReport({ dateRange }: PatientsReportProps) {
       header: () => <div className="text-center font-semibold text-slate-600">Last Visit</div>,
       accessorKey: 'lastVisitDate',
       cell: ({ row }) => (
-        <div className="text-center text-xs text-slate-500 font-mono">
+        <div className="text-center text-xs text-slate-500 font-mono whitespace-nowrap">
           {row.original.lastVisitDate !== '—' ? formatDateDMY(row.original.lastVisitDate) : '—'}
         </div>
       )
@@ -141,7 +143,7 @@ export function PatientsReport({ dateRange }: PatientsReportProps) {
       header: () => <div className="text-center font-semibold text-slate-600">Registered Date</div>,
       accessorKey: 'registeredDate',
       cell: ({ row }) => (
-        <div className="text-center text-xs text-slate-500 font-mono">
+        <div className="text-center text-xs text-slate-500 font-mono whitespace-nowrap">
           {formatDateDMY(row.original.registeredDate)}
         </div>
       )

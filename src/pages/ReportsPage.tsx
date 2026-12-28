@@ -1,51 +1,43 @@
 import React, { useState } from 'react'
 import { ReportDateRange, computeDatesForPreset, type DateRangeState } from '../components/reports/ReportDateRange'
-import { OverviewReport } from '../components/reports/OverviewReport'
 import { VisitsReport } from '../components/reports/VisitsReport'
 import { PatientsReport } from '../components/reports/PatientsReport'
 import { RevenueReport } from '../components/reports/RevenueReport'
 import { TreatmentsReport } from '../components/reports/TreatmentsReport'
 import { DoctorsReport } from '../components/reports/DoctorsReport'
-import { MedicinesReport } from '../components/reports/MedicinesReport'
 import { InventoryReport } from '../components/reports/InventoryReport'
 import { ProcurementReport } from '../components/reports/ProcurementReport'
 import {
-  LayoutDashboard,
   Calendar,
   Users,
   IndianRupee,
   Activity,
   Stethoscope,
-  Pill,
   Package,
   ShoppingBag
 } from 'lucide-react'
 
 export type ReportTab =
-  | 'overview'
   | 'visits'
   | 'patients'
   | 'revenue'
   | 'treatments'
   | 'doctors'
-  | 'medicines'
   | 'inventory'
   | 'procurement'
 
 const TABS: { id: ReportTab; label: string; icon: React.ElementType }[] = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'visits', label: 'Visits', icon: Calendar },
   { id: 'patients', label: 'Patients', icon: Users },
   { id: 'revenue', label: 'Revenue', icon: IndianRupee },
   { id: 'treatments', label: 'Treatments', icon: Activity },
   { id: 'doctors', label: 'Doctors', icon: Stethoscope },
-  { id: 'medicines', label: 'Medicines', icon: Pill },
   { id: 'inventory', label: 'Inventory', icon: Package },
-  { id: 'procurement', label: 'Procurement', icon: ShoppingBag }
+  { id: 'procurement', label: 'Bills & Stock', icon: ShoppingBag }
 ]
 
 export function ReportsPage() {
-  const [activeTab, setActiveTab] = useState<ReportTab>('overview')
+  const [activeTab, setActiveTab] = useState<ReportTab>('visits')
 
   // Shared Global Date Range State across all tabs
   const initialDates = computeDatesForPreset('this_month', '', '')
@@ -96,18 +88,15 @@ export function ReportsPage() {
         </div>
       </div>
 
-      {/* 3. Active Report Tab Body (Preserves dateRange when switching tabs) */}
-      <div className="flex-1">
-        {activeTab === 'overview' && <OverviewReport dateRange={dateRange} />}
-        {activeTab === 'visits' && <VisitsReport dateRange={dateRange} />}
-        {activeTab === 'patients' && <PatientsReport dateRange={dateRange} />}
-        {activeTab === 'revenue' && <RevenueReport dateRange={dateRange} />}
-        {activeTab === 'treatments' && <TreatmentsReport dateRange={dateRange} />}
-        {activeTab === 'doctors' && <DoctorsReport dateRange={dateRange} />}
-        {activeTab === 'medicines' && <MedicinesReport dateRange={dateRange} />}
-        {activeTab === 'inventory' && <InventoryReport dateRange={dateRange} />}
-        {activeTab === 'procurement' && <ProcurementReport dateRange={dateRange} />}
-      </div>
+        <div className="flex-1">
+          {activeTab === 'visits' && <VisitsReport dateRange={dateRange} />}
+          {activeTab === 'patients' && <PatientsReport dateRange={dateRange} />}
+          {activeTab === 'revenue' && <RevenueReport dateRange={dateRange} />}
+          {activeTab === 'treatments' && <TreatmentsReport dateRange={dateRange} />}
+          {activeTab === 'doctors' && <DoctorsReport dateRange={dateRange} />}
+          {activeTab === 'inventory' && <InventoryReport dateRange={dateRange} />}
+          {activeTab === 'procurement' && <ProcurementReport dateRange={dateRange} />}
+        </div>
     </div>
   )
 }

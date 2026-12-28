@@ -65,11 +65,9 @@ export function DoctorsReport({ dateRange }: DoctorsReportProps) {
     return d.doctorName.toLowerCase().includes(q) || d.role.toLowerCase().includes(q)
   })
 
-  // Total clinical workload across doctors
   const totalVisits = data.reduce((sum, d) => sum + d.totalAssignedVisits, 0)
   const totalCompleted = data.reduce((sum, d) => sum + d.completedVisits, 0)
 
-  // Visits by Doctor bar chart
   const barChartData = data.map(d => ({
     label: d.doctorName,
     value: d.totalAssignedVisits,
@@ -81,13 +79,13 @@ export function DoctorsReport({ dateRange }: DoctorsReportProps) {
     {
       header: () => <div className="text-left font-semibold text-slate-600">Doctor</div>,
       accessorKey: 'doctorName',
-      cell: ({ row }) => <span className="font-semibold text-slate-900 text-xs">{row.original.doctorName}</span>
+      cell: ({ row }) => <span className="font-semibold text-slate-900 text-xs whitespace-nowrap">{row.original.doctorName}</span>
     },
     {
       header: () => <div className="text-left font-semibold text-slate-600">Role</div>,
       accessorKey: 'role',
       cell: ({ row }) => (
-        <Badge variant="outline" className={`text-xs ${row.original.role === 'Head Doctor' ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200'}`}>
+        <Badge variant="outline" className={`text-xs whitespace-nowrap ${row.original.role === 'Head Doctor' ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200'}`}>
           {row.original.role}
         </Badge>
       )

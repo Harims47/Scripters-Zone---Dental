@@ -24,6 +24,37 @@ import {
 import { parseDateRange, buildPrismaDateFilter } from '../utils/dateRangeHelper';
 import { generateCSV, generateXLSX, generatePDF, ExportColumn } from '../services/exportService';
 
+async function sendReportExport(
+  res: Response,
+  format: string,
+  columns: ExportColumn[],
+  rows: Record<string, any>[],
+  sheetName: string,
+  fileBase: string,
+  pdfTitle: string,
+  subtitle: string
+) {
+  if (format === 'csv') {
+    const csv = generateCSV(columns, rows);
+    res.header('Content-Type', 'text/csv');
+    res.attachment(`${fileBase}.csv`);
+    return res.send(csv);
+  }
+  if (format === 'xlsx') {
+    const xlsx = await generateXLSX(columns, rows, sheetName);
+    res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.attachment(`${fileBase}.xlsx`);
+    return res.send(xlsx);
+  }
+  if (format === 'pdf') {
+    const pdf = await generatePDF(columns, rows, pdfTitle, subtitle);
+    res.header('Content-Type', 'application/pdf');
+    res.attachment(`${fileBase}.pdf`);
+    return res.send(pdf);
+  }
+  return res.status(400).json({ error: 'Invalid export format. Must be csv, xlsx, or pdf.' });
+}
+
 /**
  * 0. LEGACY SUMMARY (Maintained for backward-compatibility with current ReportsPage UI)
  */
@@ -153,16 +184,14 @@ export const exportVisitsReport = async (req: Request, res: Response, next: Next
     const rows = await getVisitsExportData(req.query as any);
 
     const columns: ExportColumn[] = [
-      { key: 'visitDateTime', label: 'Visit Date & Time' },
+      { key: 'visitDateTime', label: 'Visit Date' },
       { key: 'patientName', label: 'Patient Name' },
       { key: 'visitType', label: 'Visit Type' },
       { key: 'doctorName', label: 'Doctor' },
-      { key: 'reasonForVisit', label: 'Reason for Visit' },
       { key: 'status', label: 'Status' },
       { key: 'paymentStatus', label: 'Payment Status' },
-      { key: 'amountDue', label: 'Actual Amount' },
-      { key: 'auditAmount', label: 'Audit Amount' },
-      { key: 'totalPaid', label: 'Total Paid' },
+      { key: 'amountDue', label: 'Amount' },
+      { key: 'totalPaid', label: 'Paid' },
       { key: 'balance', label: 'Balance' }
     ];
 
@@ -209,10 +238,11 @@ export const exportRevenueReport = async (req: Request, res: Response, next: Nex
     const rows = await getRevenueExportData(req.query as any);
 
     const columns: ExportColumn[] = [
-      { key: 'paymentDate', label: 'Payment Date & Time' },
+      { key: 'paymentDate', label: 'Payment Date' },
       { key: 'patientName', label: 'Patient Name' },
       { key: 'doctorName', label: 'Doctor' },
       { key: 'paymentMethod', label: 'Payment Method' },
+      { key: 'appliedTo', label: 'Applied Toward' },
       { key: 'amount', label: 'Amount' },
       { key: 'paymentStatus', label: 'Status' },
       { key: 'notes', label: 'Notes' }
@@ -265,6 +295,7 @@ export const exportPatientsReport = async (req: Request, res: Response, next: Ne
       { key: 'phone', label: 'Phone' },
       { key: 'age', label: 'Age' },
       { key: 'gender', label: 'Gender' },
+      { key: 'status', label: 'Account Status' },
       { key: 'patientType', label: 'Patient Type' },
       { key: 'totalVisitsAllTime', label: 'Total Visits' },
       { key: 'lastVisitDate', label: 'Last Visit' },
@@ -311,34 +342,47 @@ export const getTreatmentsReport = async (req: Request, res: Response, next: Nex
 export const exportTreatmentsReport = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const format = (req.query.format as string) || 'csv';
+    const section = (req.query.section as string) || 'records';
     const rows = await getTreatmentsExportData(req.query as any);
 
-    const columns: ExportColumn[] = [
-      { key: 'category', label: 'Category' },
-      { key: 'treatmentName', label: 'Treatment Name' },
-      { key: 'completedCount', label: 'Completed' }
-    ];
+    const columns: ExportColumn[] = section === 'summary'
+      ? [
+          { key: 'category', label: 'Category' },
+          { key: 'treatmentName', label: 'Treatment Name' },
+          { key: 'completedCount', label: 'Completed' },
+          { key: 'ongoingCount', label: 'Ongoing' },
+          { key: 'pendingCount', label: 'Pending' },
+          { key: 'uniquePatients', label: 'Patients' },
+          { key: 'revenue', label: 'Billed' },
+          { key: 'paidAmount', label: 'Paid' },
+          { key: 'balance', label: 'Balance' },
+          { key: 'completionRate', label: 'Completion Rate' }
+        ]
+      : [
+          { key: 'date', label: 'Date' },
+          { key: 'patientName', label: 'Patient Name' },
+          { key: 'patientPhone', label: 'Phone' },
+          { key: 'category', label: 'Category' },
+          { key: 'treatmentName', label: 'Treatment' },
+          { key: 'doctorName', label: 'Doctor' },
+          { key: 'status', label: 'Status' },
+          { key: 'billedAmount', label: 'Amount' },
+          { key: 'paidAmount', label: 'Paid' },
+          { key: 'balance', label: 'Balance' },
+          { key: 'paymentStatus', label: 'Payment Status' }
+        ];
 
-    const subtitle = `Total Treatments: ${rows.length}`;
-
-    if (format === 'csv') {
-      const csv = generateCSV(columns, rows);
-      res.header('Content-Type', 'text/csv');
-      res.attachment('treatments_report.csv');
-      return res.send(csv);
-    } else if (format === 'xlsx') {
-      const xlsx = await generateXLSX(columns, rows, 'Treatments');
-      res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.attachment('treatments_report.xlsx');
-      return res.send(xlsx);
-    } else if (format === 'pdf') {
-      const pdf = await generatePDF(columns, rows, 'Treatments Report', subtitle);
-      res.header('Content-Type', 'application/pdf');
-      res.attachment('treatments_report.pdf');
-      return res.send(pdf);
-    } else {
-      return res.status(400).json({ error: 'Invalid export format. Must be csv, xlsx, or pdf.' });
-    }
+    const subtitle = `Total Records: ${rows.length}`;
+    return await sendReportExport(
+      res,
+      format,
+      columns,
+      rows,
+      'Treatments',
+      'treatments_report',
+      'Treatments & Payment Details Report',
+      subtitle
+    );
   } catch (error) {
     next(error);
   }
@@ -379,8 +423,11 @@ export const exportDoctorActivityReport = async (req: Request, res: Response, ne
     const columns: ExportColumn[] = [
       { key: 'doctorName', label: 'Doctor Name' },
       { key: 'role', label: 'Role' },
-      { key: 'totalAssignedVisits', label: 'Assigned Visits' },
-      { key: 'completedVisits', label: 'Completed Visits' }
+      { key: 'patientsHandled', label: 'Patients Handled' },
+      { key: 'avgPatientsPerDay', label: 'Avg Patients/Day' },
+      { key: 'appointmentsCompleted', label: 'Appts Completed' },
+      { key: 'treatmentsPerformed', label: 'Treatments' },
+      { key: 'revenueGenerated', label: 'Revenue Billed (INR)' }
     ];
 
     const subtitle = `Doctor Workload Report | Total Staff: ${rows.length}`;
@@ -477,7 +524,7 @@ export const exportInventoryMovementsReport = async (req: Request, res: Response
     const rows = await getInventoryMovementsExportData(req.query as any);
 
     const columns: ExportColumn[] = [
-      { key: 'dateTime', label: 'Date & Time' },
+      { key: 'dateTime', label: 'Date' },
       { key: 'medicineName', label: 'Medicine' },
       { key: 'movementType', label: 'Movement Type' },
       { key: 'quantity', label: 'Quantity' },
@@ -672,32 +719,34 @@ export const exportProcurementReport = async (req: Request, res: Response, next:
     const rows = await getProcurementExportData(req.query as any);
 
     const columns: ExportColumn[] = [
-      { key: 'orderNumber', label: 'PO Number' },
+      { key: 'invoiceNumber', label: 'Invoice #' },
+      { key: 'orderNumber', label: 'Ref #' },
       { key: 'supplierName', label: 'Supplier' },
-      { key: 'orderDate', label: 'Order Date' },
+      { key: 'orderDate', label: 'Bill Date' },
       { key: 'lineItemsCount', label: 'Items' },
-      { key: 'orderedQuantity', label: 'Ordered Qty' },
-      { key: 'receivedQuantity', label: 'Received Qty' },
-      { key: 'totalCostValue', label: 'Total Value' },
+      { key: 'receivedQuantity', label: 'Qty Received' },
+      { key: 'totalCostValue', label: 'Bill Total' },
+      { key: 'paidAmount', label: 'Paid' },
+      { key: 'balance', label: 'Balance' },
       { key: 'status', label: 'Status' }
     ];
 
-    const subtitle = `Total Purchase Orders: ${rows.length}`;
+    const subtitle = `Total Stock Bills: ${rows.length}`;
 
     if (format === 'csv') {
       const csv = generateCSV(columns, rows);
       res.header('Content-Type', 'text/csv');
-      res.attachment('procurement_report.csv');
+      res.attachment('bills_and_stock_report.csv');
       return res.send(csv);
     } else if (format === 'xlsx') {
-      const xlsx = await generateXLSX(columns, rows, 'Procurement');
+      const xlsx = await generateXLSX(columns, rows, 'Bills & Stock');
       res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.attachment('procurement_report.xlsx');
+      res.attachment('bills_and_stock_report.xlsx');
       return res.send(xlsx);
     } else if (format === 'pdf') {
-      const pdf = await generatePDF(columns, rows, 'Procurement & Purchase Orders Report', subtitle);
+      const pdf = await generatePDF(columns, rows, 'Supplier Bills & Stock Report', subtitle);
       res.header('Content-Type', 'application/pdf');
-      res.attachment('procurement_report.pdf');
+      res.attachment('bills_and_stock_report.pdf');
       return res.send(pdf);
     } else {
       return res.status(400).json({ error: 'Invalid export format. Must be csv, xlsx, or pdf.' });

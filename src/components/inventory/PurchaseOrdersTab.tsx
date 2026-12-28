@@ -110,7 +110,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
   // Payment section inside unified modal
   const [recordPaymentNow, setRecordPaymentNow] = useState(true);
   const [payAmount, setPayAmount] = useState<number | ''>('');
-  const [payMethod, setPayMethod] = useState<'Cash' | 'Bank Transfer' | 'UPI'>('Bank Transfer');
+  const [payMethod, setPayMethod] = useState<'Cash' | 'UPI'>('UPI');
   const [payDate, setPayDate] = useState(new Date().toISOString().split('T')[0]);
   const [payNotes, setPayNotes] = useState('');
 
@@ -136,6 +136,8 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
   const [poOrderDate, setPoOrderDate] = useState(new Date().toISOString().split('T')[0]);
   const [poNotes, setPoNotes] = useState('');
   const [poItems, setPoItems] = useState<CreatePOItemRow[]>([]);
+  const [directInvoiceNumber, setDirectInvoiceNumber] = useState('');
+  const [directBillAmountOverride, setDirectBillAmountOverride] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   // Item filters within Create / Edit PO drawer
@@ -261,7 +263,9 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
       const med = medicines.find(m => m.id === initialMedicineId);
       const targetType = med && isMaterialItem(med) ? 'MATERIAL' : 'MEDICINE';
       setPoType(targetType);
-      setPoItems([{ medicineId: initialMedicineId, orderedQuantity: 50, unitCost: med?.unitPrice || 0 }]);
+      setPoItems([{ medicineId: initialMedicineId, orderedQuantity: 1, unitCost: 0 }]);
+      setDirectInvoiceNumber('');
+      setDirectBillAmountOverride('');
       setDrawerMode('create');
       setDrawerOpen(true);
     }
@@ -277,7 +281,9 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
     setItemDosageFilter('all');
     setPoOrderDate(new Date().toISOString().split('T')[0]);
     setPoNotes('');
-    setPoItems([{ medicineId: '', orderedQuantity: 50, unitCost: 0 }]);
+    setPoItems([{ medicineId: '', orderedQuantity: 1, unitCost: 0 }]);
+    setDirectInvoiceNumber('');
+    setDirectBillAmountOverride('');
     setDrawerMode('create');
     setDrawerOpen(true);
   };
@@ -339,7 +345,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
     setNewBillImageUrl(null);
     setNewBillImageName('');
     setRecordPaymentNow(true);
-    setPayMethod('Bank Transfer');
+    setPayMethod('UPI');
     setPayDate(new Date().toISOString().split('T')[0]);
     setPayNotes('');
   };
@@ -355,15 +361,15 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
       return med && (newType === 'MATERIAL' ? !isMaterialItem(med) : isMaterialItem(med));
     });
     if (hasIncompatible) {
-      setPoItems([{ medicineId: '', orderedQuantity: 50, unitCost: 0 }]);
-      toast(`Switched to ${newType === 'MATERIAL' ? 'Dental Material' : 'Item / Medicine'} PO`, {
+      setPoItems([{ medicineId: '', orderedQuantity: 1, unitCost: 0 }]);
+      toast(`Switched to ${newType === 'MATERIAL' ? 'Dental Material' : 'Item / Medicine'}`, {
         icon: newType === 'MATERIAL' ? '📦' : '💊'
       });
     }
   };
 
   const handleAddItemRow = () => {
-    setPoItems((prev) => [...prev, { medicineId: '', orderedQuantity: 50, unitCost: 0 }]);
+    setPoItems((prev) => [...prev, { medicineId: '', orderedQuantity: 1, unitCost: 0 }]);
   };
 
   const handleAddAllActiveItems = () => {
@@ -378,7 +384,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
     }
     const newItems: CreatePOItemRow[] = activeItems.map((m) => ({
       medicineId: m.id,
-      orderedQuantity: 50,
+      orderedQuantity: 1,
       unitCost: m.unitPrice || 0
     }));
     setPoItems(newItems);
@@ -393,16 +399,22 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
     setPoItems((prev) => {
       const copy = [...prev];
       copy[idx] = { ...copy[idx], [field]: val };
-      // Auto-populate unitCost from medicine unitPrice if available
-      if (field === 'medicineId') {
-        const med = medicines.find((m) => m.id === val);
-        if (med && med.unitPrice) {
-          copy[idx].unitCost = med.unitPrice;
-        }
-      }
       return copy;
     });
   };
+
+  const poItemsSubtotal = useMemo(() => {
+    const sum = poItems.reduce((acc, i) => acc + (Number(i.orderedQuantity) || 0) * (Number(i.unitCost) || 0), 0);
+    return Math.round(sum * 100) / 100;
+  }, [poItems]);
+
+  const effectiveDirectBillAmount = useMemo(() => {
+    if (directBillAmountOverride.trim() !== '') {
+      const parsed = parseFloat(directBillAmountOverride);
+      return isNaN(parsed) ? 0 : Math.round(parsed * 100) / 100;
+    }
+    return poItemsSubtotal;
+  }, [directBillAmountOverride, poItemsSubtotal]);
 
   const handleSavePO = async () => {
     if (!poSupplierId) {
@@ -421,7 +433,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
         return;
       }
       if (!item.orderedQuantity || item.orderedQuantity <= 0) {
-        toast.error('Ordered quantity must be greater than 0');
+        toast.error('Quantity must be greater than 0');
         return;
       }
     }
@@ -435,25 +447,47 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
       const tags = [typeTag, catTag, formTag].filter(Boolean).join(' ');
       const finalNotes = clean ? `${tags} ${clean}` : tags;
 
-      const payload = {
-        supplierId: poSupplierId,
-        orderDate: poOrderDate,
-        notes: finalNotes,
-        items: poItems
-      };
-
       if (drawerMode === 'create') {
+        const shouldCreateBill = effectiveDirectBillAmount > 0 || directInvoiceNumber.trim().length > 0;
+        if (shouldCreateBill && effectiveDirectBillAmount <= 0) {
+          toast.error('Bill total amount must be greater than 0');
+          setIsSaving(false);
+          return;
+        }
+        const invoiceNo = directInvoiceNumber.trim() || `BILL-${poOrderDate.replace(/-/g, '')}`;
+        const payload: any = {
+          supplierId: poSupplierId,
+          orderDate: poOrderDate,
+          notes: finalNotes,
+          receiveImmediately: true,
+          items: poItems
+        };
+        if (shouldCreateBill && effectiveDirectBillAmount > 0) {
+          payload.bill = {
+            invoiceNumber: invoiceNo,
+            invoiceDate: poOrderDate,
+            amount: effectiveDirectBillAmount
+          };
+        }
+
         await api.post('/api/purchase-orders', payload);
-        toast.success(`${isMaterial ? 'Material' : 'Item'} Purchase Order created as Draft`);
+        toast.success('Bill saved & goods received into inventory stock');
+        loadDependencies();
+        onGoodsReceived?.();
       } else if (drawerMode === 'edit' && selectedOrder) {
-        await api.put(`/api/purchase-orders/${selectedOrder.id}`, payload);
+        await api.put(`/api/purchase-orders/${selectedOrder.id}`, {
+          supplierId: poSupplierId,
+          orderDate: poOrderDate,
+          notes: finalNotes,
+          items: poItems
+        });
         toast.success('Purchase Order updated successfully');
       }
 
       setDrawerOpen(false);
       fetchOrders();
     } catch (err: any) {
-      toast.error(err.message || err.response?.data?.error || 'Failed to save purchase order');
+      toast.error(err.message || err.response?.data?.error || 'Failed to save purchase bill');
     } finally {
       setIsSaving(false);
     }
@@ -497,9 +531,22 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
     }
   };
 
+  // Helper to compute active bills & paid totals for a PO
+  const getPOPaymentSummary = (po: PurchaseOrder) => {
+    const activeBills = (po.bills || []).filter((b) => b.status !== 'Cancelled');
+    let totalPaid = 0;
+    for (const b of activeBills) {
+      const paid = b.payments
+        ? b.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0)
+        : (Number(b.totalPaid) || 0);
+      totalPaid += paid;
+    }
+    return { activeBills, totalPaid: Math.round(totalPaid * 100) / 100 };
+  };
+
   // Helper to determine if all bills for a PO are paid
   const isPOFullyPaid = (po: PurchaseOrder): boolean => {
-    const activeBills = (po.bills || []).filter((b) => b.status !== 'Cancelled');
+    const { activeBills } = getPOPaymentSummary(po);
     if (activeBills.length === 0) return false;
     return activeBills.every((b) => {
       const totalPaid = b.payments
@@ -511,7 +558,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
   };
 
   const hasAnyUnpaidBill = (po: PurchaseOrder): boolean => {
-    const activeBills = (po.bills || []).filter((b) => b.status !== 'Cancelled');
+    const { activeBills } = getPOPaymentSummary(po);
     return activeBills.some((b) => {
       const totalPaid = b.payments
         ? b.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0)
@@ -528,7 +575,12 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
         return <Badge className="bg-teal-100 text-teal-800 hover:bg-teal-100 border-teal-200">Paid</Badge>;
       }
       if (hasAnyUnpaidBill(po)) {
-        return <Badge className="bg-orange-100 text-orange-800 hover:bg-orange-100 border-orange-200">Payment Pending</Badge>;
+        const { activeBills, totalPaid } = getPOPaymentSummary(po);
+        const isPartial = totalPaid > 0 || activeBills.some((b) => b.status === 'Partial');
+        if (isPartial) {
+          return <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-amber-200">Partial Payment</Badge>;
+        }
+        return <Badge className="bg-orange-100 text-orange-800 hover:bg-orange-100 border-orange-200">Unpaid</Badge>;
       }
     }
     return getStatusBadge(po.status);
@@ -537,16 +589,24 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
   const columns: ColumnDef<PurchaseOrder>[] = [
     {
       accessorKey: 'orderNumber',
-      header: 'PO Number',
-      cell: ({ row }) => (
-        <span className="font-bold text-slate-900 font-mono text-xs">
-          {row.original.orderNumber}
-        </span>
-      )
+      header: 'Bill / Ref #',
+      cell: ({ row }) => {
+        const firstBill = row.original.bills?.find(b => b.status !== 'Cancelled') || row.original.bills?.[0];
+        return firstBill?.invoiceNumber ? (
+          <div>
+            <span className="font-bold text-slate-900 font-mono text-xs">{firstBill.invoiceNumber}</span>
+            <span className="block text-[10px] text-slate-400 font-mono">{row.original.orderNumber}</span>
+          </div>
+        ) : (
+          <span className="font-bold text-slate-900 font-mono text-xs">
+            {row.original.orderNumber}
+          </span>
+        );
+      }
     },
     {
       id: 'poType',
-      header: 'PO Type',
+      header: 'Type',
       cell: ({ row }) => {
         const type = getPurchaseOrderType(row.original);
         return type === 'MATERIAL' ? (
@@ -571,7 +631,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
     },
     {
       accessorKey: 'orderDate',
-      header: 'Order Date',
+      header: 'Bill Date',
       cell: ({ row }) => (
         <span className="text-slate-600 text-xs font-mono">
           {formatDateDMY(row.original.orderDate)}
@@ -729,7 +789,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
               }`}
           >
             <span className="sm:hidden">All</span>
-            <span className="hidden sm:inline">All Orders</span>
+            <span className="hidden sm:inline">All Bills</span>
             <span className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none shrink-0 ${poCategoryFilter === 'all' ? 'bg-slate-100 text-slate-800 font-bold' : 'bg-slate-200/70 text-slate-600'}`}>
               {orders.length}
             </span>
@@ -744,8 +804,8 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
               }`}
           >
             <span className="shrink-0 text-xs">💊</span>
-            <span className="sm:hidden">Items</span>
-            <span className="hidden sm:inline">Item / Medicine POs</span>
+            <span className="sm:hidden">Medicines</span>
+            <span className="hidden sm:inline">Medicine Bills</span>
             <span className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none shrink-0 ${poCategoryFilter === 'item' ? 'bg-indigo-100 text-indigo-800 font-bold' : 'bg-slate-200/70 text-slate-600'}`}>
               {orders.filter(po => getPurchaseOrderType(po) === 'MEDICINE').length}
             </span>
@@ -761,21 +821,21 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
           >
             <span className="shrink-0 text-xs">📦</span>
             <span className="sm:hidden">Materials</span>
-            <span className="hidden sm:inline">Dental Material POs</span>
+            <span className="hidden sm:inline">Material Bills</span>
             <span className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none shrink-0 ${poCategoryFilter === 'material' ? 'bg-amber-100 text-amber-800 font-bold' : 'bg-slate-200/70 text-slate-600'}`}>
               {orders.filter(po => getPurchaseOrderType(po) === 'MATERIAL').length}
             </span>
           </button>
         </div>
 
-        {/* Single Create PO Button */}
+        {/* Single Record Bill & Stock Button */}
         <div className="w-full sm:w-auto">
           <Button
             onClick={() => openCreateDrawer()}
             className="w-full sm:w-auto bg-teal-600 hover:bg-teal-700 shadow-sm text-white font-medium text-xs h-9 sm:h-8 px-3.5 flex items-center justify-center"
-            title="Create a new purchase order"
+            title="Enter supplier physical bill & receive stock"
           >
-            <Plus className="w-3.5 h-3.5 mr-1.5 shrink-0" /> Create Purchase Order
+            <Plus className="w-3.5 h-3.5 mr-1.5 shrink-0" /> Record Bill & Stock
           </Button>
         </div>
       </div>
@@ -783,7 +843,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
       <DataTableToolbar
         searchQuery={search}
         onSearchChange={setSearch}
-        searchPlaceholder={poCategoryFilter === 'material' ? 'Search Material POs...' : poCategoryFilter === 'item' ? 'Search Item POs...' : 'Search POs...'}
+        searchPlaceholder={poCategoryFilter === 'material' ? 'Search Material Bills...' : poCategoryFilter === 'item' ? 'Search Medicine Bills...' : 'Search Bills...'}
         filterSlot={
           <div className="flex items-center gap-2 flex-wrap">
             <Select value={poSupplierFilter} onValueChange={setPoSupplierFilter}>
@@ -805,11 +865,9 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="Draft">Draft</SelectItem>
-                <SelectItem value="Ordered">Waiting for Receive</SelectItem>
-                <SelectItem value="Partially Received">Partially Collected</SelectItem>
-                <SelectItem value="Received">Collected</SelectItem>
-                <SelectItem value="Cancelled">Cancelled</SelectItem>
+                <SelectItem value="Paid">Paid</SelectItem>
+                <SelectItem value="Unpaid">Unpaid</SelectItem>
+                <SelectItem value="Partial Payment">Partial Payment</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -837,11 +895,11 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
           emptyState={
             <DataTableEmpty
               icon={ShoppingCart}
-              title="No purchase orders found"
-              description="Create a purchase order to request stock from approved suppliers."
+              title="No supplier bills / orders found"
+              description="Record a supplier physical bill to add stock and track partial payments."
               action={
                 <Button onClick={() => openCreateDrawer()} size="sm" className="mt-2">
-                  <Plus className="w-4 h-4 mr-1.5" /> Create Purchase Order
+                  <Plus className="w-4 h-4 mr-1.5" /> Record Bill & Stock
                 </Button>
               }
             />
@@ -868,21 +926,21 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
             <div className="flex items-center gap-2">
               <h3 className="text-lg font-bold text-slate-900">
                 {drawerMode === 'create'
-                  ? (poType === 'MATERIAL' ? 'Create Material Purchase Order' : 'Create Item Purchase Order')
+                  ? (poType === 'MATERIAL' ? 'Record Material Bill & Stock' : 'Record Medicine Bill & Stock')
                   : drawerMode === 'edit'
-                    ? `Edit ${poType === 'MATERIAL' ? 'Material' : 'Item'} PO: ${selectedOrder?.orderNumber}`
-                    : `Purchase Order: ${selectedOrder?.orderNumber}`}
+                    ? `Edit ${poType === 'MATERIAL' ? 'Material' : 'Item'} Bill: ${selectedOrder?.orderNumber}`
+                    : `Stock Bill: ${selectedOrder?.orderNumber}`}
               </h3>
               <Badge className={poType === 'MATERIAL' ? 'bg-amber-100 text-amber-800 border-amber-300 font-semibold' : 'bg-indigo-100 text-indigo-800 border-indigo-200 font-semibold'}>
-                {poType === 'MATERIAL' ? '📦 Material PO' : '💊 Item PO'}
+                {poType === 'MATERIAL' ? '📦 Material' : '💊 Medicine / Item'}
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              {drawerMode === 'create' || drawerMode === 'edit'
-                ? (poType === 'MATERIAL'
-                  ? 'Procure dental materials, supplies, instruments, and equipment. Stock updates upon delivery reception.'
-                  : 'Procure clinical medicines, drugs, and pharmaceuticals. Stock updates upon delivery reception.')
-                : `Order Date: ${selectedOrder ? formatDateDMY(selectedOrder.orderDate) : ''}`}
+              {drawerMode === 'create'
+                ? 'Enter items, qty, and prices from the physical supplier bill. Saving immediately adds stock to inventory.'
+                : drawerMode === 'edit'
+                  ? 'Update draft quantities and prices.'
+                  : `Bill Date: ${selectedOrder ? formatDateDMY(selectedOrder.orderDate) : ''}`}
             </p>
           </div>
 
@@ -892,18 +950,18 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                 <>
                   <DrawerSection title="Header Details">
                     <div className="grid grid-cols-2 gap-4">
-                      <ReadOnlyField label="PO Number" value={selectedOrder.orderNumber} isMono />
+                      <ReadOnlyField label="Bill Ref #" value={selectedOrder.orderNumber} isMono />
                       <div className="space-y-1">
                         <Label className="text-xs text-slate-500">Status</Label>
                         <div>{getStatusBadge(selectedOrder.status)}</div>
                       </div>
                       <ReadOnlyField
-                        label="PO Type"
-                        value={getPurchaseOrderType(selectedOrder) === 'MATERIAL' ? '📦 Dental Material PO' : '💊 Item / Medicine PO'}
+                        label="Bill Type"
+                        value={getPurchaseOrderType(selectedOrder) === 'MATERIAL' ? '📦 Dental Material Bill' : '💊 Medicine / Item Bill'}
                       />
                       <ReadOnlyField label="Supplier" value={selectedOrder.supplier?.name || '—'} />
                       <ReadOnlyField
-                        label="Order Date"
+                        label="Bill Date"
                         value={formatDateDMY(selectedOrder.orderDate)}
                       />
                       {selectedOrder.notes && (
@@ -914,7 +972,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                     </div>
                   </DrawerSection>
 
-                  <DrawerSection title="Order Line Items">
+                  <DrawerSection title="Bill Items">
                     <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
                       <table className="w-full text-left">
                         <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -922,31 +980,28 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                             <th className="py-2.5 px-3">
                               {getPurchaseOrderType(selectedOrder) === 'MATERIAL' ? 'Dental Material / Supply' : 'Medicine / Item'}
                             </th>
-                            <th className="py-2.5 px-3 text-center">Ordered</th>
-                            <th className="py-2.5 px-3 text-center">Received</th>
-                            <th className="py-2.5 px-3 text-center">Remaining</th>
+                            <th className="py-2.5 px-3 text-center">Qty</th>
                             <th className="py-2.5 px-3 text-right">Unit Cost</th>
+                            <th className="py-2.5 px-3 text-right">Total</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {selectedOrder.items?.map((item) => {
-                            const rem = item.orderedQuantity - item.receivedQuantity;
+                            const qty = item.receivedQuantity > 0 ? item.receivedQuantity : item.orderedQuantity;
+                            const lineTotal = Math.round((qty * (item.unitCost || 0)) * 100) / 100;
                             return (
                               <tr key={item.id} className="hover:bg-slate-50/50">
                                 <td className="py-2 px-3 font-semibold text-slate-800">
                                   {item.medicine?.name || 'Medicine'}
                                 </td>
-                                <td className="py-2 px-3 text-center font-medium text-slate-700">
-                                  {item.orderedQuantity}
+                                <td className="py-2 px-3 text-center font-bold text-slate-800">
+                                  {qty}
                                 </td>
-                                <td className="py-2 px-3 text-center font-bold text-emerald-700">
-                                  {item.receivedQuantity}
-                                </td>
-                                <td className="py-2 px-3 text-center font-bold text-amber-700">
-                                  {rem}
-                                </td>
-                                <td className="py-2 px-3 text-right text-slate-600 font-mono">
+                                <td className="py-2 px-3 text-right text-slate-600 font-mono whitespace-nowrap">
                                   ₹{item.unitCost.toFixed(2)}
+                                </td>
+                                <td className="py-2 px-3 text-right font-semibold text-slate-800 font-mono whitespace-nowrap">
+                                  ₹{lineTotal.toFixed(2)}
                                 </td>
                               </tr>
                             );
@@ -961,7 +1016,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-slate-500">
-                          Invoices and payments recorded against this Purchase Order.
+                          Invoice and payment details recorded for this stock bill.
                         </span>
                         {['Partially Received', 'Received'].includes(selectedOrder.status) && !isPOFullyPaid(selectedOrder) && (
                           <Button
@@ -978,10 +1033,10 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
 
                       {(!selectedOrder.bills || selectedOrder.bills.length === 0) ? (
                         <div className="p-4 border border-dashed border-slate-200 rounded-xl text-center text-xs text-slate-400 bg-slate-50/50">
-                          No supplier bills captured yet for this purchase order.
+                          No supplier bills captured yet for this stock bill.
                         </div>
                       ) : (
-                        <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+                        <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                           <table className="w-full text-left">
                             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                               <tr>
@@ -991,7 +1046,6 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                                 <th className="py-2.5 px-3 text-right">Paid</th>
                                 <th className="py-2.5 px-3 text-right">Balance</th>
                                 <th className="py-2.5 px-3 text-center">Status</th>
-
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -1001,10 +1055,10 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
 
                                 return (
                                   <tr key={bill.id} className="hover:bg-slate-50/50">
-                                    <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
+                                    <td className="py-2.5 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
                                       {bill.invoiceNumber}
                                     </td>
-                                    <td className="py-2.5 px-3 text-slate-600">
+                                    <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
                                       {formatDateDMY(bill.invoiceDate)}
                                     </td>
                                     <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-800">
@@ -1021,14 +1075,16 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                                         variant="outline"
                                         className={`text-[10px] font-bold ${bill.status === 'Paid'
                                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                          : bill.status === 'Partial'
+                                          : (bill.status === 'Partial' || (totalPaid > 0 && balance > 0))
                                             ? 'bg-amber-50 text-amber-700 border-amber-200'
                                             : bill.status === 'Cancelled'
                                               ? 'bg-slate-100 text-slate-500'
                                               : 'bg-rose-50 text-rose-700 border-rose-200'
                                           }`}
                                       >
-                                        {bill.status}
+                                        {bill.status === 'Partial' || (bill.status !== 'Cancelled' && totalPaid > 0 && balance > 0)
+                                          ? 'Partial Payment'
+                                          : bill.status}
                                       </Badge>
                                     </td>
 
@@ -1049,7 +1105,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                     {/* PO Type Toggle */}
                     <div className="col-span-1 sm:col-span-2 space-y-1.5">
                       <Label className="text-xs font-semibold text-slate-600 uppercase">
-                        Purchase Order Type <span className="text-rose-500">*</span>
+                        {drawerMode === 'create' ? 'Bill Type' : 'Purchase Order Type'} <span className="text-rose-500">*</span>
                       </Label>
                       <div className="grid grid-cols-2 gap-2 sm:gap-3 p-1 bg-slate-100/80 rounded-xl border border-slate-200">
                         <button
@@ -1061,8 +1117,8 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                             }`}
                         >
                           <span className="text-sm shrink-0">💊</span>
-                          <span className="sm:hidden">Item PO</span>
-                          <span className="hidden sm:inline">Item / Medicine PO</span>
+                          <span className="sm:hidden">Medicine</span>
+                          <span className="hidden sm:inline">{drawerMode === 'create' ? 'Medicine / Item' : 'Item / Medicine PO'}</span>
                         </button>
                         <button
                           type="button"
@@ -1073,8 +1129,8 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                             }`}
                         >
                           <span className="text-sm shrink-0">📦</span>
-                          <span className="sm:hidden">Material PO</span>
-                          <span className="hidden sm:inline">Dental Material PO</span>
+                          <span className="sm:hidden">Material</span>
+                          <span className="hidden sm:inline">{drawerMode === 'create' ? 'Dental Material' : 'Dental Material PO'}</span>
                         </button>
                       </div>
                     </div>
@@ -1099,7 +1155,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
 
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-slate-600 uppercase">
-                        Order Date <span className="text-rose-500">*</span>
+                        {drawerMode === 'create' ? 'Bill Date' : 'Order Date'} <span className="text-rose-500">*</span>
                       </Label>
                       <Input
                         type="date"
@@ -1109,56 +1165,74 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                       />
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold text-slate-600 uppercase">
-                        Category
-                      </Label>
-                      <Select
-                        value={itemCategoryFilter}
-                        onValueChange={(val) => {
-                          setItemCategoryFilter(val);
-                          setItemDosageFilter('all');
-                        }}
-                      >
-                        <SelectTrigger className="h-10 text-sm bg-white">
-                          <SelectValue placeholder="All Categories" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="all">All Categories</SelectItem>
-                          {availableCategoriesForPO.map((c) => (
-                            <SelectItem key={c.id} value={c.id}>
-                              {c.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {drawerMode === 'create' && (
+                      <div className="col-span-1 sm:col-span-2 space-y-1.5">
+                        <Label className="text-xs font-semibold text-slate-600 uppercase">
+                          Physical Bill / Invoice Number
+                        </Label>
+                        <Input
+                          value={directInvoiceNumber}
+                          onChange={(e) => setDirectInvoiceNumber(e.target.value)}
+                          placeholder="e.g. INV-001 (leave blank to auto-number)"
+                          className="h-10 text-sm font-mono"
+                        />
+                      </div>
+                    )}
 
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold text-slate-600 uppercase">
-                        {poType === 'MATERIAL' ? 'Material Form' : 'Dosage Form'}
-                      </Label>
-                      <Select value={itemDosageFilter} onValueChange={setItemDosageFilter}>
-                        <SelectTrigger className="h-10 text-sm bg-white">
-                          <SelectValue placeholder="All Forms" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="all">All Forms</SelectItem>
-                          {availableDosageFormsForPO.map((f) => (
-                            <SelectItem key={f} value={f}>
-                              {f}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {drawerMode !== 'create' && (
+                      <>
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-semibold text-slate-600 uppercase">
+                            Category
+                          </Label>
+                          <Select
+                            value={itemCategoryFilter}
+                            onValueChange={(val) => {
+                              setItemCategoryFilter(val);
+                              setItemDosageFilter('all');
+                            }}
+                          >
+                            <SelectTrigger className="h-10 text-sm bg-white">
+                              <SelectValue placeholder="All Categories" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">All Categories</SelectItem>
+                              {availableCategoriesForPO.map((c) => (
+                                <SelectItem key={c.id} value={c.id}>
+                                  {c.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-semibold text-slate-600 uppercase">
+                            {poType === 'MATERIAL' ? 'Material Form' : 'Dosage Form'}
+                          </Label>
+                          <Select value={itemDosageFilter} onValueChange={setItemDosageFilter}>
+                            <SelectTrigger className="h-10 text-sm bg-white">
+                              <SelectValue placeholder="All Forms" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">All Forms</SelectItem>
+                              {availableDosageFormsForPO.map((f) => (
+                                <SelectItem key={f} value={f}>
+                                  {f}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </>
+                    )}
 
                     <div className="col-span-1 sm:col-span-2 space-y-1.5">
                       <Label className="text-xs font-semibold text-slate-600 uppercase">Notes</Label>
                       <Input
                         value={poNotes}
                         onChange={(e) => setPoNotes(e.target.value)}
-                        placeholder="Optional remarks or delivery instructions"
+                        placeholder={drawerMode === 'create' ? 'Optional bill remarks' : 'Optional remarks or delivery instructions'}
                         className="h-10 text-sm"
                       />
                     </div>
@@ -1168,22 +1242,26 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                   <div className="space-y-3 pt-2">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                        {poType === 'MATERIAL' ? 'Ordered Dental Materials' : 'Ordered Medicines / Items'} ({poItems.length})
+                        {drawerMode === 'create'
+                          ? (poType === 'MATERIAL' ? 'Bill Dental Materials' : 'Bill Medicines / Items')
+                          : (poType === 'MATERIAL' ? 'Ordered Dental Materials' : 'Ordered Medicines / Items')} ({poItems.length})
                       </Label>
                       <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleAddAllActiveItems}
-                          className={`h-8 px-2.5 text-xs font-medium ${poType === 'MATERIAL'
-                              ? 'text-amber-800 hover:text-amber-900 hover:bg-amber-50 border-amber-200'
-                              : 'text-indigo-700 hover:text-indigo-800 hover:bg-indigo-50 border-indigo-200'
-                            }`}
-                          title={`Auto-fill all active catalog ${poType === 'MATERIAL' ? 'materials' : 'medicines'}`}
-                        >
-                          + Add All {poType === 'MATERIAL' ? 'Materials' : 'Medicines'}
-                        </Button>
+                        {drawerMode !== 'create' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleAddAllActiveItems}
+                            className={`h-8 px-2.5 text-xs font-medium ${poType === 'MATERIAL'
+                                ? 'text-amber-800 hover:text-amber-900 hover:bg-amber-50 border-amber-200'
+                                : 'text-indigo-700 hover:text-indigo-800 hover:bg-indigo-50 border-indigo-200'
+                              }`}
+                            title={`Auto-fill all active catalog ${poType === 'MATERIAL' ? 'materials' : 'medicines'}`}
+                          >
+                            + Add All {poType === 'MATERIAL' ? 'Materials' : 'Medicines'}
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           variant="outline"
@@ -1197,17 +1275,20 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                     </div>
 
                     <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white">
-                      <table className="w-full text-left text-xs min-w-[340px]">
+                      <table className="w-full text-left text-xs min-w-[400px]">
                         <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                           <tr>
                             <th className="py-2 px-3">{poType === 'MATERIAL' ? 'Dental Material / Supply' : 'Medicine / Item'}</th>
-                            <th className="py-2 px-3 w-28 text-center">Ordered Qty</th>
-                            <th className="py-2 px-3 w-28 text-right">Unit Cost (₹)</th>
-                            <th className="py-2 px-2 w-10 text-center"></th>
+                            <th className="py-2 px-2 w-20 text-center">{drawerMode === 'create' ? 'Qty' : 'Ordered Qty'}</th>
+                            <th className="py-2 px-2 w-24 text-right">Price (₹)</th>
+                            <th className="py-2 px-2 w-24 text-right">Total (₹)</th>
+                            <th className="py-2 px-1 w-9 text-center"></th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {poItems.map((item, idx) => (
+                          {poItems.map((item, idx) => {
+                            const lineTotal = Math.round(((Number(item.orderedQuantity) || 0) * (Number(item.unitCost) || 0)) * 100) / 100;
+                            return (
                             <tr key={idx}>
                               <td className="p-2">
                                 <Select
@@ -1256,12 +1337,16 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                                   type="number"
                                   min="0"
                                   step="0.01"
-                                  value={item.unitCost}
+                                  placeholder="0"
+                                  value={item.unitCost === 0 ? '' : item.unitCost}
                                   onChange={(e) =>
-                                    handleItemChange(idx, 'unitCost', parseFloat(e.target.value) || 0)
+                                    handleItemChange(idx, 'unitCost', e.target.value === '' ? 0 : (parseFloat(e.target.value) || 0))
                                   }
                                   className="h-8 text-right text-xs font-mono"
                                 />
+                              </td>
+                              <td className="p-2 text-right font-mono font-semibold text-slate-700 whitespace-nowrap">
+                                ₹{lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </td>
                               <td className="p-2 text-center">
                                 {poItems.length > 1 && (
@@ -1276,10 +1361,39 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                                 )}
                               </td>
                             </tr>
-                          ))}
+                          );
+                          })}
                         </tbody>
                       </table>
                     </div>
+
+                    {drawerMode === 'create' && (
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-600">Calculated Items Total</span>
+                          <span className="font-mono font-bold text-slate-900">
+                            ₹{poItemsSubtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/70">
+                          <div>
+                            <Label className="text-xs font-semibold text-slate-700">Bill Total (₹)</Label>
+                            <p className="text-[11px] text-slate-500">Auto-calculated from item prices (editable if bill total differs)</p>
+                          </div>
+                          <div className="w-40 shrink-0">
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="0.00"
+                              value={directBillAmountOverride !== '' ? directBillAmountOverride : (poItemsSubtotal > 0 ? String(poItemsSubtotal) : '')}
+                              onChange={(e) => setDirectBillAmountOverride(e.target.value)}
+                              className="h-9 text-sm font-mono font-bold text-right bg-white"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </>
               )}
@@ -1325,7 +1439,7 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                   disabled={isSaving}
                   className="bg-teal-600 hover:bg-teal-700 text-white font-medium"
                 >
-                  {isSaving ? 'Saving...' : drawerMode === 'create' ? 'Save as Draft' : 'Update PO'}
+                  {isSaving ? 'Saving...' : drawerMode === 'create' ? 'Save & Receive Stock' : 'Update PO'}
                 </Button>
               </>
             )}
@@ -1408,19 +1522,21 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
               Supplier Bill & Payment
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500 pt-0.5">
-              Manage invoice and payment for PO <strong className="text-slate-800 font-mono">{billPaymentPO?.orderNumber}</strong> ({billPaymentPO?.supplier?.name})
+              Manage invoice and payment for <strong className="text-slate-800 font-mono">{billPaymentPO?.orderNumber}</strong> ({billPaymentPO?.supplier?.name})
             </DialogDescription>
           </DialogHeader>
 
-          {/* If the PO already has bills, provide a selector: pay existing bill vs add new bill */}
+          {/* Show existing bill(s) for partial/full payment; hide adding another bill once an invoice exists */}
           {billPaymentPO?.bills && billPaymentPO.bills.length > 0 && (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs mb-2">
-              <div className="font-semibold text-slate-800">Existing Bills for this PO:</div>
-              <div className="space-y-1.5">
+              <div className="font-semibold text-slate-800">Invoice Details</div>
+              <div className="space-y-2">
                 {billPaymentPO.bills.map((b) => {
                   const bPaid = b.payments ? b.payments.reduce((s, p) => s + p.amount, 0) : (b.totalPaid || 0);
                   const bBal = Math.max(0, Math.round((b.amount - bPaid) * 100) / 100);
                   const isSelected = selectedBillToPay === b.id;
+                  const isPaid = b.status === 'Paid' || bBal === 0;
+                  const isPartial = !isPaid && b.status !== 'Cancelled' && bPaid > 0;
                   return (
                     <div
                       key={b.id}
@@ -1429,61 +1545,63 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
                         setPayAmount(bBal > 0 ? bBal : '');
                         setRecordPaymentNow(true);
                       }}
-                      className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-colors ${isSelected
+                      className={`p-3 rounded-xl border cursor-pointer transition-colors ${isSelected
                         ? 'border-teal-500 bg-teal-50/60 ring-1 ring-teal-500/20'
                         : 'border-slate-200 bg-white hover:border-slate-300'
                         }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <input
-                          type="radio"
-                          name="billSelection"
-                          checked={isSelected}
-                          onChange={() => { }}
-                          className="accent-teal-600"
-                        />
-                        <span className="font-mono font-bold text-slate-900">{b.invoiceNumber}</span>
-                        <span className="text-slate-500">({formatDateDMY(b.invoiceDate)})</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-right">
-                        <span className="font-mono text-slate-600">₹{b.amount.toLocaleString()}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="radio"
+                            name="billSelection"
+                            checked={isSelected}
+                            onChange={() => { }}
+                            className="accent-teal-600 shrink-0"
+                          />
+                          <span className="font-mono font-bold text-slate-900 text-xs whitespace-nowrap">
+                            {b.invoiceNumber}
+                          </span>
+                          <span className="text-slate-500 whitespace-nowrap">
+                            • {formatDateDMY(b.invoiceDate)}
+                          </span>
+                        </div>
                         <Badge
                           variant="outline"
-                          className={`text-[10px] ${b.status === 'Paid'
+                          className={`text-[10px] font-semibold whitespace-nowrap shrink-0 ${isPaid
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                            : isPartial
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : 'bg-orange-50 text-orange-700 border-orange-200'
                             }`}
                         >
-                          Bal: ₹{bBal.toLocaleString()}
+                          {isPaid ? 'Paid' : isPartial ? 'Partial Payment' : 'Unpaid'}
                         </Badge>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 pt-2.5 mt-2.5 border-t border-slate-200/70">
+                        <div>
+                          <div className="text-[10px] uppercase tracking-wide text-slate-500 font-medium">Bill Total</div>
+                          <div className="font-mono font-bold text-slate-900 text-xs mt-0.5 whitespace-nowrap">
+                            ₹{b.amount.toLocaleString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase tracking-wide text-slate-500 font-medium">Paid</div>
+                          <div className="font-mono font-bold text-emerald-700 text-xs mt-0.5 whitespace-nowrap">
+                            ₹{bPaid.toLocaleString()}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[10px] uppercase tracking-wide text-slate-500 font-medium">Balance</div>
+                          <div className="font-mono font-bold text-amber-700 text-xs mt-0.5 whitespace-nowrap">
+                            ₹{bBal.toLocaleString()}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   );
                 })}
-
-                {!isPOFullyPaid(billPaymentPO) && (
-                  <div
-                    onClick={() => {
-                      setSelectedBillToPay('new');
-                      const recTotal = billPaymentPO.items.reduce((s, i) => s + (i.receivedQuantity * (i.unitCost || 0)), 0);
-                      setNewBillAmount(recTotal > 0 ? recTotal : '');
-                      setPayAmount(recTotal > 0 ? recTotal : '');
-                    }}
-                    className={`flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors ${selectedBillToPay === 'new'
-                      ? 'border-teal-500 bg-teal-50/60 ring-1 ring-teal-500/20'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                      }`}
-                  >
-                    <input
-                      type="radio"
-                      name="billSelection"
-                      checked={selectedBillToPay === 'new'}
-                      onChange={() => { }}
-                      className="accent-teal-600"
-                    />
-                    <span className="font-semibold text-teal-800">+ Add Another / New Supplier Bill</span>
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -1745,12 +1863,11 @@ export function PurchaseOrdersTab({ initialMedicineId, onGoodsReceived }: Purcha
 
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold text-slate-700">Payment Method <span className="text-rose-500">*</span></Label>
-                      <Select value={payMethod} onValueChange={(val: any) => setPayMethod(val)}>
+                      <Select value={payMethod} onValueChange={(val: 'Cash' | 'UPI') => setPayMethod(val)}>
                         <SelectTrigger className="h-8 text-xs bg-white">
                           <SelectValue placeholder="Select method" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="Bank Transfer">Bank Transfer (NEFT/RTGS/IMPS)</SelectItem>
                           <SelectItem value="UPI">UPI</SelectItem>
                           <SelectItem value="Cash">Cash</SelectItem>
                         </SelectContent>

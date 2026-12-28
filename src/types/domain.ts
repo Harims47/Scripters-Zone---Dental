@@ -120,6 +120,7 @@ export interface Dispensing {
 export interface Payment {
   id: string
   visitId: string
+  collectedDuringVisitId?: string | null
   patientId?: string
   amount: number
   method: 'Cash' | 'GPay' | 'Credit Card' | 'Debit Card'

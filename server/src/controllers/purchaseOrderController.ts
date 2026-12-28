@@ -30,6 +30,28 @@ async function generateOrderNumber(): Promise<string> {
   return `${prefix}${String(nextSeq).padStart(3, '0')}`;
 }
 
+const DERIVED_PO_PAYMENT_STATUSES = new Set(['Paid', 'Partial Payment', 'Unpaid', 'Collected']);
+
+function derivePOStatusLabel(po: any): string {
+  const activeBills = (po.bills || []).filter((b: any) => b.status !== 'Cancelled');
+  if (activeBills.length > 0) {
+    let totalBilled = 0;
+    let totalPaid = 0;
+    for (const b of activeBills) {
+      totalBilled += Number(b.amount) || 0;
+      totalPaid += (b.payments || []).reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0);
+    }
+    if (totalPaid >= totalBilled && totalBilled > 0) return 'Paid';
+    if (activeBills.every((b: any) => b.status === 'Paid')) return 'Paid';
+    if (totalPaid > 0 || activeBills.some((b: any) => b.status === 'Partial')) return 'Partial Payment';
+    return 'Unpaid';
+  }
+  if (po.status === 'Received') return 'Collected';
+  if (po.status === 'Partially Received') return 'Partially Collected';
+  if (po.status === 'Ordered') return 'Waiting for Receive';
+  return po.status;
+}
+
 export const getPurchaseOrders = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const status = req.query.status as string;
@@ -37,7 +59,7 @@ export const getPurchaseOrders = async (req: Request, res: Response, next: NextF
     const search = req.query.search as string;
 
     const where: any = {};
-    if (status && status !== 'all') {
+    if (status && status !== 'all' && !DERIVED_PO_PAYMENT_STATUSES.has(status)) {
       where.status = status;
     }
     if (supplierId && supplierId !== 'all') {
@@ -47,11 +69,12 @@ export const getPurchaseOrders = async (req: Request, res: Response, next: NextF
       where.OR = [
         { orderNumber: { contains: search } },
         { notes: { contains: search } },
-        { supplier: { name: { contains: search } } }
+        { supplier: { name: { contains: search } } },
+        { bills: { some: { invoiceNumber: { contains: search } } } }
       ];
     }
 
-    const orders = await prisma.purchaseOrder.findMany({
+    const ordersRaw = await prisma.purchaseOrder.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       include: {
@@ -69,6 +92,10 @@ export const getPurchaseOrders = async (req: Request, res: Response, next: NextF
         }
       }
     });
+
+    const orders = status && DERIVED_PO_PAYMENT_STATUSES.has(status)
+      ? ordersRaw.filter(po => derivePOStatusLabel(po) === status)
+      : ordersRaw;
 
     return res.json(orders);
   } catch (error) {
@@ -109,7 +136,8 @@ export const getPurchaseOrderById = async (req: Request, res: Response, next: Ne
 
 export const createPurchaseOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { supplierId, orderDate, notes, items } = req.body;
+    const { supplierId, orderDate, notes, items, receiveImmediately, bill, initialPayment } = req.body;
+    const performer = req.user?.username || req.user?.staff?.name || req.user?.id || 'Staff';
 
     // 1. Validate Supplier
     const supplier = await prisma.supplier.findUnique({ where: { id: supplierId } });
@@ -133,23 +161,27 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
       return res.status(400).json({ error: `Cannot order inactive medicine "${inactiveMedicine.name}". Please activate it first or select an active medicine.` });
     }
 
-    // 3. Create PO inside transaction to guarantee unique orderNumber and line items
-    // Stock is INVARIANT here: Medicine.currentStock is NEVER modified.
+    if (receiveImmediately && bill && initialPayment && Number(initialPayment.amount) > Number(bill.amount)) {
+      return res.status(400).json({ error: `Initial payment ₹${initialPayment.amount} exceeds bill amount ₹${bill.amount}` });
+    }
+
+    // 3. Create PO inside transaction (direct receipt increments stock & creates optional bill/payment atomically)
     const result = await prisma.$transaction(async (tx) => {
       const orderNumber = await generateOrderNumber();
+      const poStatus = receiveImmediately ? 'Received' : 'Draft';
 
       const po = await tx.purchaseOrder.create({
         data: {
           orderNumber,
           supplierId,
           orderDate: orderDate ? new Date(orderDate) : new Date(),
-          status: 'Draft',
+          status: poStatus,
           notes: notes?.trim() || null,
           items: {
             create: items.map((i: any) => ({
               medicineId: i.medicineId,
               orderedQuantity: i.orderedQuantity,
-              receivedQuantity: 0,
+              receivedQuantity: receiveImmediately ? i.orderedQuantity : 0,
               unitCost: i.unitCost || 0
             }))
           }
@@ -165,6 +197,65 @@ export const createPurchaseOrder = async (req: Request, res: Response, next: Nex
           }
         }
       });
+
+      if (receiveImmediately) {
+        for (const item of items) {
+          const qty = Number(item.orderedQuantity) || 0;
+          if (qty <= 0) continue;
+          const med = await tx.medicine.findUnique({ where: { id: item.medicineId } });
+          if (!med) continue;
+          const newStock = med.currentStock + qty;
+          await tx.medicine.update({
+            where: { id: med.id },
+            data: { currentStock: newStock }
+          });
+          await tx.stockMovement.create({
+            data: {
+              medicineId: med.id,
+              movementType: 'PURCHASE_RECEIPT',
+              quantity: qty,
+              balanceAfter: newStock,
+              referenceType: 'PURCHASE_ORDER',
+              referenceId: po.id,
+              reason: `Goods received directly from bill against ${orderNumber}`,
+              performedBy: performer
+            }
+          });
+        }
+
+        if (bill && Number(bill.amount) > 0) {
+          const billAmt = Math.round(Number(bill.amount) * 100) / 100;
+          const payAmt = initialPayment && Number(initialPayment.amount) > 0
+            ? Math.round(Number(initialPayment.amount) * 100) / 100
+            : 0;
+          const billStatus = payAmt >= billAmt ? 'Paid' : payAmt > 0 ? 'Partial' : 'Unpaid';
+
+          const createdBill = await tx.supplierBill.create({
+            data: {
+              supplierId,
+              purchaseOrderId: po.id,
+              invoiceNumber: bill.invoiceNumber.trim(),
+              invoiceDate: bill.invoiceDate ? new Date(bill.invoiceDate) : (orderDate ? new Date(orderDate) : new Date()),
+              amount: billAmt,
+              billImageUrl: bill.billImageUrl || null,
+              notes: bill.notes ? bill.notes.trim() : null,
+              status: billStatus
+            }
+          });
+
+          if (payAmt > 0) {
+            await tx.supplierPayment.create({
+              data: {
+                supplierBillId: createdBill.id,
+                amount: payAmt,
+                method: initialPayment.method,
+                notes: initialPayment.notes ? initialPayment.notes.trim() : null,
+                date: initialPayment.date ? new Date(initialPayment.date) : new Date()
+              }
+            });
+          }
+        }
+      }
 
       return po;
     });
@@ -501,32 +592,41 @@ export const exportPurchaseOrders = async (req: Request, res: Response, next: Ne
     const format = req.query.format as string;
 
     const where: any = {};
-    if (status && status !== 'all') {
+    if (status && status !== 'all' && !DERIVED_PO_PAYMENT_STATUSES.has(status)) {
       where.status = status;
     }
     if (search) {
       where.OR = [
         { orderNumber: { contains: search } },
         { notes: { contains: search } },
-        { supplier: { name: { contains: search } } }
+        { supplier: { name: { contains: search } } },
+        { bills: { some: { invoiceNumber: { contains: search } } } }
       ];
     }
 
-    const orders = await prisma.purchaseOrder.findMany({
+    const ordersRaw = await prisma.purchaseOrder.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       include: {
         supplier: true,
-        items: true
+        items: true,
+        bills: {
+          where: { status: { not: 'Cancelled' } },
+          include: { payments: true }
+        }
       }
     });
+
+    const orders = status && DERIVED_PO_PAYMENT_STATUSES.has(status)
+      ? ordersRaw.filter(po => derivePOStatusLabel(po) === status)
+      : ordersRaw;
 
     const exportData = orders.map((po) => ({
       orderNumber: po.orderNumber,
       supplierName: po.supplier?.name || '—',
       orderDate: new Date(po.orderDate).toISOString().split('T')[0],
       itemsCount: po.items?.length || 0,
-      status: po.status,
+      status: derivePOStatusLabel(po),
       notes: po.notes || ''
     }));
 

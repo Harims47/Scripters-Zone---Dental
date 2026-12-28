@@ -37,6 +37,9 @@ import { MedicineCategoriesTab } from '../components/inventory/MedicineCategorie
 
 type InventoryItem = Medicine
 
+const MEDICINE_DOSAGE_FORMS = ['Tablet', 'Capsule', 'Syrup', 'Injection', 'Ointment', 'Gel', 'Liquid', 'Mouthwash', 'Tube', 'Strip', 'Box', 'Other']
+const MATERIAL_FORMS = ['Dental Material', 'Consumable', 'Instrument / Tool', 'Disposable', 'Equipment', 'Other']
+
 export function InventoryPage() {
   const { currentUser } = useAuth()
   const { refreshClinicOperations, reloadInventory } = useClinicContext()
@@ -585,6 +588,14 @@ export function InventoryPage() {
   const currentCategory = dbCategories.find(c => c.id === formData.categoryId)
   const currentCategoryName = currentCategory?.name || ''
   const currentCategoryDosageItems = getCatalogItemsForCategory(currentCategoryName)
+  const dosageFormOptions = (() => {
+    const base = formData.itemType === 'MATERIAL'
+      ? (currentCategoryDosageItems.length > 0 ? currentCategoryDosageItems.map(i => i.name) : MATERIAL_FORMS)
+      : (currentCategoryDosageItems.length > 0
+          ? Array.from(new Set([...currentCategoryDosageItems.map(i => i.name), 'Tube', 'Strip', 'Box']))
+          : MEDICINE_DOSAGE_FORMS)
+    return formData.form && !base.includes(formData.form) ? [...base, formData.form] : base
+  })()
 
   return (
     <div className="space-y-6 w-full min-w-0">
@@ -612,7 +623,7 @@ export function InventoryPage() {
           onClick={() => setActiveTab('orders')}
           className={`pb-3 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 ${activeTab === 'orders' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
         >
-          Purchase Orders
+          Bills & Stock
         </button>
         <button
           onClick={() => setActiveTab('suppliers')}
@@ -907,26 +918,11 @@ export function InventoryPage() {
                             <SelectValue placeholder={formData.itemType === 'MATERIAL' ? "Select Material Form" : "Select Dosage Form"} />
                           </SelectTrigger>
                           <SelectContent>
-                            {currentCategoryDosageItems.length > 0
-                              ? currentCategoryDosageItems.map(item => (
-                                  <SelectItem key={item.name} value={item.name}>
-                                    {item.name}
-                                  </SelectItem>
-                                ))
-                              : (formData.itemType === 'MATERIAL'
-                                  ? ['Dental Material', 'Consumable', 'Instrument / Tool', 'Disposable', 'Equipment', 'Other']
-                                  : ['Tablet', 'Capsule', 'Syrup', 'Injection', 'Ointment', 'Gel', 'Liquid', 'Mouthwash', 'Other']
-                                ).map(f => (
-                                  <SelectItem key={f} value={f}>{f}</SelectItem>
-                                ))
-                            }
-                            {formData.form &&
-                             !currentCategoryDosageItems.some(i => i.name === formData.form) &&
-                             !['Dental Material', 'Consumable', 'Instrument / Tool', 'Disposable', 'Equipment', 'Other', 'Tablet', 'Capsule', 'Syrup', 'Injection', 'Ointment', 'Gel', 'Liquid', 'Mouthwash'].includes(formData.form) && (
-                              <SelectItem value={formData.form}>
-                                {formData.form}
+                            {dosageFormOptions.map(opt => (
+                              <SelectItem key={opt} value={opt}>
+                                {opt}
                               </SelectItem>
-                            )}
+                            ))}
                           </SelectContent>
                         </Select>
                       </div>

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { login, logout, me, keepAlive, updateProfile } from '../controllers/authController';
+import { login, logout, me, keepAlive, updateProfile, changePassword } from '../controllers/authController';
 import { requireAuth } from '../middleware/authMiddleware';
 import { loginLimiter } from '../middleware/rateLimiters';
 
@@ -11,6 +11,8 @@ router.get('/me', requireAuth, me);
 router.post('/keep-alive', requireAuth, keepAlive);
 router.put('/profile', requireAuth, updateProfile);
 router.put('/me', requireAuth, updateProfile);
+router.put('/change-password', requireAuth, changePassword);
+router.post('/change-password', requireAuth, changePassword);
 
 
 

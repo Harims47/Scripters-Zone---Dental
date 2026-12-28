@@ -28,7 +28,15 @@ export const getStaff = async (req: Request, res: Response, next: NextFunction) 
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' }
+        orderBy: { createdAt: 'desc' },
+        include: {
+          user: {
+            select: {
+              id: true,
+              username: true
+            }
+          }
+        }
       }),
       prisma.staff.count({ where })
     ]);
@@ -152,7 +160,12 @@ export const createStaff = async (req: Request, res: Response, next: NextFunctio
 export const updateStaff = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
-    const { name, phone, role, roomNumber, permissions } = req.body;
+    const { name, phone, role, roomNumber, permissions, password, hasAccess, username } = req.body;
+
+    const trimmedPassword = typeof password === 'string' ? password.trim() : '';
+    if (trimmedPassword.length > 0 && trimmedPassword.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const updateData: any = { name, phone, role, roomNumber };
@@ -160,25 +173,53 @@ export const updateStaff = async (req: Request, res: Response, next: NextFunctio
         updateData.permissions = permissions;
       }
 
-      const updatedStaff = await tx.staff.update({
+      await tx.staff.update({
         where: { id },
         data: updateData
       });
 
-      // Update role of associated user if it exists
+      // Update role (and optional password reset) of associated user if it exists,
+      // or create login credentials if newly granted system access.
       const user = await tx.user.findUnique({ where: { staffId: id } });
       if (user) {
+        const userUpdateData: any = { role };
+        if (trimmedPassword.length > 0) {
+          userUpdateData.passwordHash = await bcrypt.hash(trimmedPassword, 10);
+        }
         await tx.user.update({
           where: { id: user.id },
-          data: { role }
+          data: userUpdateData
+        });
+      } else if (hasAccess && typeof username === 'string' && username.trim() && trimmedPassword.length >= 6) {
+        const passwordHash = await bcrypt.hash(trimmedPassword, 10);
+        await tx.user.create({
+          data: {
+            username: username.trim(),
+            passwordHash,
+            role,
+            staffId: id
+          }
         });
       }
 
-      return updatedStaff;
+      return tx.staff.findUnique({
+        where: { id },
+        include: {
+          user: {
+            select: {
+              id: true,
+              username: true
+            }
+          }
+        }
+      });
     });
 
     return res.json({ data: result });
-  } catch (error) {
+  } catch (error: any) {
+    if (error.code === 'P2002' && error.meta?.target?.includes('username')) {
+      return res.status(400).json({ error: 'Username already exists' });
+    }
     next(error);
   }
 };

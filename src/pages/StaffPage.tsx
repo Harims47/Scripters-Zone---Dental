@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'react-hot-toast'
-import { Plus, Search, User, Phone, Edit2, ShieldOff, Eye } from 'lucide-react'
+import { Plus, Search, User, Phone, Edit2, ShieldOff, Eye, EyeOff, KeyRound } from 'lucide-react'
 import { DataTable } from '../components/data-table/data-table'
 import { DataTableToolbar } from '../components/data-table/data-table-toolbar'
 import { DataTableEmpty } from '../components/data-table/data-table'
@@ -73,10 +73,12 @@ export function StaffPage() {
   const [isSaving, setIsSaving] = useState(false)
   const [isDeactivating, setIsDeactivating] = useState(false)
   const [updatingAttendanceId, setUpdatingAttendanceId] = useState<string | null>(null)
+  const [showStaffPassword, setShowStaffPassword] = useState(false)
 
   const handleOpenCreate = () => {
     const defaultRole: ClinicRole = 'Duty Doctor'
     const sidebarDefaults = SIDEBAR_MODULES.filter(m => ROLE_CONFIG[defaultRole]?.permissions.includes(m))
+    setShowStaffPassword(false)
     setActiveItem({
       status: 'Active',
       role: defaultRole,
@@ -92,6 +94,7 @@ export function StaffPage() {
     const effectivePerms = (row.permissions !== null && row.permissions !== undefined && Array.isArray(row.permissions))
       ? row.permissions
       : [...sidebarBaseline]
+    setShowStaffPassword(false)
     setActiveItem({ ...row, permissions: effectivePerms })
     setDrawerMode('view')
     setDrawerOpen(true)
@@ -104,7 +107,8 @@ export function StaffPage() {
     const effectivePerms = (row.permissions !== null && row.permissions !== undefined && Array.isArray(row.permissions))
       ? row.permissions
       : [...sidebarBaseline]
-    setActiveItem({ ...row, phone: cleanedPhone, permissions: effectivePerms })
+    setShowStaffPassword(false)
+    setActiveItem({ ...row, phone: cleanedPhone, permissions: effectivePerms, newPassword: '' } as any)
     setDrawerMode('edit')
     setDrawerOpen(true)
   }
@@ -119,14 +123,39 @@ export function StaffPage() {
       toast.error('Phone number must be exactly 10 digits.');
       return;
     }
-    const itemToSave = {
+
+    const hasNewAccess = Boolean((activeItem as any).hasAccess)
+    const accessUsername = String((activeItem as any).username || '').trim()
+    const accessPassword = String((activeItem as any).password || '').trim()
+    const resetPassword = String((activeItem as any).newPassword || '').trim()
+
+    if (hasNewAccess) {
+      if (!accessUsername || !accessPassword) {
+        toast.error('System Username and Password are required when granting system access.');
+        return;
+      }
+      if (accessPassword.length < 6) {
+        toast.error('Initial password must be at least 6 characters long.');
+        return;
+      }
+    }
+
+    if (drawerMode === 'edit' && resetPassword.length > 0 && resetPassword.length < 6) {
+      toast.error('Reset password must be at least 6 characters long.');
+      return;
+    }
+
+    const itemToSave: any = {
       ...activeItem,
       phone: cleanedPhone,
       permissions: Array.isArray(activeItem.permissions) ? activeItem.permissions : []
     };
-    if ((activeItem as any).hasAccess && (!(activeItem as any).username || !(activeItem as any).password)) {
-      toast.error('System Username and Password are required when granting system access.');
-      return;
+
+    if (hasNewAccess) {
+      itemToSave.username = accessUsername;
+      itemToSave.password = accessPassword;
+    } else if (drawerMode === 'edit' && resetPassword.length > 0) {
+      itemToSave.password = resetPassword;
     }
 
     try {
@@ -426,7 +455,7 @@ export function StaffPage() {
                   </div>
                 </div>
 
-                {isCreating && (
+                {(isCreating || (drawerMode === 'edit' && activeItem.status === 'Active' && !(activeItem as any).user)) && (
                   <div className="pt-2 pb-1">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -441,7 +470,7 @@ export function StaffPage() {
                   </div>
                 )}
 
-                {isCreating && (activeItem as any).hasAccess && (
+                {(isCreating || (drawerMode === 'edit' && activeItem.status === 'Active' && !(activeItem as any).user)) && (activeItem as any).hasAccess && (
                   <div className="grid grid-cols-2 gap-4 ml-6 pl-4 border-l-2 border-indigo-100">
                     <div className="space-y-2">
                       <label className="text-sm font-semibold text-slate-700">System Username <span className="text-red-500">*</span></label>
@@ -454,14 +483,63 @@ export function StaffPage() {
                     </div>
                     <div className="space-y-2">
                       <label className="text-sm font-semibold text-slate-700">Initial Password <span className="text-red-500">*</span></label>
-                      <Input
-                        type="password"
-                        className="bg-white border-slate-200"
-                        placeholder="Enter password"
-                        value={(activeItem as any).password || ''}
-                        onChange={e => setActiveItem(prev => ({ ...prev, password: e.target.value }))}
-                      />
+                      <div className="relative">
+                        <Input
+                          type={showStaffPassword ? 'text' : 'password'}
+                          className="bg-white border-slate-200 pr-10"
+                          placeholder="Min 6 characters"
+                          value={(activeItem as any).password || ''}
+                          onChange={e => setActiveItem(prev => ({ ...prev, password: e.target.value }))}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowStaffPassword(v => !v)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          tabIndex={-1}
+                          aria-label={showStaffPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showStaffPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
+                  </div>
+                )}
+
+                {!isCreating && (activeItem as any).user && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                        <KeyRound className="w-4 h-4 text-teal-600" />
+                        <span>System Login Credentials</span>
+                      </div>
+                      <span className="text-xs font-mono bg-white border border-slate-200 rounded-md px-2 py-0.5 text-slate-700">
+                        @{(activeItem as any).user.username}
+                      </span>
+                    </div>
+                    {drawerMode === 'edit' && activeItem.status === 'Active' && (
+                      <div className="space-y-2">
+                        <label className="text-sm font-semibold text-slate-700">Reset Password (Optional)</label>
+                        <div className="relative">
+                          <Input
+                            type={showStaffPassword ? 'text' : 'password'}
+                            className="bg-white border-slate-200 pr-10"
+                            placeholder="Leave blank to keep current password"
+                            value={(activeItem as any).newPassword || ''}
+                            onChange={e => setActiveItem(prev => ({ ...prev, newPassword: e.target.value }))}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowStaffPassword(v => !v)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                            tabIndex={-1}
+                            aria-label={showStaffPassword ? 'Hide password' : 'Show password'}
+                          >
+                            {showStaffPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                        <p className="text-xs text-slate-500">Enter a new password (minimum 6 characters) to reset this user&apos;s login password.</p>
+                      </div>
+                    )}
                   </div>
                 )}
 

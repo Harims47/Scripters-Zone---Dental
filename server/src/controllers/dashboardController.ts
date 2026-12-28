@@ -123,17 +123,13 @@ export const getDashboardData = async (req: Request, res: Response, next: NextFu
         }
       }),
 
-      // 6. Active visits with payments to compute authoritative outstanding pending balances
+      // 6. Today's active visits (for totalVisitsToday)
       prisma.visit.findMany({
         where: {
           createdAt: { gte: startOfDay, lte: endOfDay },
           status: { notIn: ['CANCELLED'] }
         },
-        include: {
-          payments: {
-            select: { amount: true, status: true }
-          }
-        }
+        select: { id: true }
       }),
 
       // 7. Today's Collections: strictly Patient Payment records completed or paid today (NOT SupplierPayment)
@@ -180,13 +176,29 @@ export const getDashboardData = async (req: Request, res: Response, next: NextFu
     // Doctor map for resolving doctor names
     const doctorMap = new Map(allDoctors.map(d => [d.id, d]));
 
-    // Calculate Authoritative Pending Balances across visits
+    // Calculate Authoritative Pending Balances across all open clinic bills (including carried-forward prior visits)
+    const openPendingCandidates = await prisma.visit.findMany({
+      where: {
+        status: { notIn: ['CANCELLED', 'COMPLETED'] },
+        amountDue: { gt: 0 },
+        paymentOwner: { not: 'DOCTOR' }
+      },
+      select: {
+        id: true,
+        amountDue: true,
+        payments: {
+          where: { status: { in: ['Paid', 'Completed'] } },
+          select: { amount: true }
+        }
+      }
+    });
+
     let totalPendingBalance = 0;
     let pendingPaymentsCount = 0;
-    activeVisitsWithPayments.forEach(v => {
+    openPendingCandidates.forEach(v => {
       const totalPaid = v.payments.reduce((sum, p) => sum + (p.amount || 0), 0);
-      const balance = (v.amountDue || 0) - totalPaid;
-      if (balance > 0 && v.status !== 'COMPLETED') {
+      const balance = Math.round((v.amountDue || 0) - totalPaid);
+      if (balance > 0) {
         totalPendingBalance += balance;
         pendingPaymentsCount++;
       }

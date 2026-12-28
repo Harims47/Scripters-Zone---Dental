@@ -418,6 +418,16 @@ export function syncDatabaseSchema(): Promise<void> {
       'Visit.auditAmount column'
     );
 
+    // 4b. Payment.collectedDuringVisitId (links carried-forward pending payments to the checkout visit)
+    await safeExecute(
+      'ALTER TABLE `Payment` ADD COLUMN `collectedDuringVisitId` VARCHAR(191) NULL',
+      'Payment.collectedDuringVisitId column'
+    );
+    await safeExecute(
+      'CREATE INDEX `Payment_collectedDuringVisitId_idx` ON `Payment`(`collectedDuringVisitId`)',
+      'Payment.collectedDuringVisitId index'
+    );
+
     // 5. Create DentalLab table if not exists
     await safeExecute(
       `CREATE TABLE IF NOT EXISTS \`DentalLab\` (

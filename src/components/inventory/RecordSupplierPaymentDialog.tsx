@@ -23,7 +23,7 @@ export function RecordSupplierPaymentDialog({
   onSuccess
 }: RecordSupplierPaymentDialogProps) {
   const [amount, setAmount] = useState<number | ''>('');
-  const [method, setMethod] = useState<'Cash' | 'Bank Transfer' | 'UPI'>('Bank Transfer');
+  const [method, setMethod] = useState<'Cash' | 'UPI'>('UPI');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -34,7 +34,7 @@ export function RecordSupplierPaymentDialog({
       const balance = bill.balance !== undefined ? bill.balance : Math.max(0, bill.amount - (bill.totalPaid || 0));
       // Pre-fill amount with remaining balance if > 0
       setAmount(balance > 0 ? balance : '');
-      setMethod('Bank Transfer');
+      setMethod('UPI');
       setDate(new Date().toISOString().split('T')[0]);
       setNotes('');
       setErrorMsg(null);
@@ -151,12 +151,11 @@ export function RecordSupplierPaymentDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Payment Method <span className="text-rose-500">*</span></Label>
-              <Select value={method} onValueChange={(val: any) => setMethod(val)}>
+              <Select value={method} onValueChange={(val: 'Cash' | 'UPI') => setMethod(val)}>
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue placeholder="Select Method" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
                   <SelectItem value="UPI">UPI</SelectItem>
                   <SelectItem value="Cash">Cash</SelectItem>
                 </SelectContent>

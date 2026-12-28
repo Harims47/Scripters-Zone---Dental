@@ -64,6 +64,7 @@ interface AuthContextType {
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
   updateProfile: (data: { name: string; phone?: string }) => Promise<{ success: boolean; error?: string }>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -327,6 +328,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    try {
+      await api.put('/api/auth/change-password', { currentPassword, newPassword });
+      return { success: true };
+    } catch (err: any) {
+      if (err instanceof ApiError) {
+        return { success: false, error: err.message };
+      }
+      return { success: false, error: err.message || 'Failed to change password' };
+    }
+  };
+
   return (
     <AuthContext.Provider value={{
       currentUser,
@@ -335,7 +348,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       logout,
       refreshSession,
-      updateProfile
+      updateProfile,
+      changePassword
     }}>
       {children}
     </AuthContext.Provider>

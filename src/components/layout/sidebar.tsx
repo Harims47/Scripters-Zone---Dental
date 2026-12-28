@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom"
 import { 
   LayoutDashboard, Users, Calendar, Clock, 
   Package, Stethoscope, Settings, Receipt,
-  LogOut, Menu, BarChart3, FolderArchive, FileText,
+  LogOut, Menu, BarChart3, FileText,
   FlaskConical
 } from "lucide-react"
 import { cn } from "../../lib/utils"
@@ -33,7 +33,6 @@ const navItems: NavItem[] = [
   { title: "Lab", href: "/lab", icon: FlaskConical },
   { title: "Staff", href: "/staff", icon: Stethoscope },
   { title: "Reports", href: "/reports", icon: BarChart3 },
-  { title: "Historical Migration", href: "/historical-migration", icon: FolderArchive },
   { title: "Settings", href: "/settings", icon: Settings },
 ]
 

@@ -24,7 +24,8 @@ import type { PaymentMethod } from '../components/payment/payment-components';
 import { HistoricalVisitDetails } from '../components/history/HistoricalVisitDetails';
 import { PatientClinicalSummary } from '../components/consultation/consultation-components';
 import { PatientAvatar } from '../components/patients/PatientPhotoModal';
-import { deriveVisitPaymentStatus, getPaymentStatusBadgeClass } from '../lib/paymentStatus';
+import { deriveVisitPaymentStatus, getPaymentStatusBadgeClass, getPatientPendingVisitsSummary, getCheckoutBillingSummary } from '../lib/paymentStatus';
+import { formatDateDMY } from '../lib/dateFormat';
 import { ReasonForVisitSelector } from '../components/common/ReasonForVisitSelector';
 import { API_BASE_URL } from '../lib/api';
 import Swal from 'sweetalert2';
@@ -155,6 +156,7 @@ export function ReceptionDeskPage() {
     remainingBalance: number;
     reasonText?: string;
     altPhoneText?: string;
+    includePreviousPending?: boolean;
   } | null>(null);
   const [isRecordingPayment, setIsRecordingPayment] = useState<boolean>(false);
   const [processTreatmentPlan, setProcessTreatmentPlan] = useState<any | null>(null);
@@ -214,6 +216,24 @@ export function ReceptionDeskPage() {
   const activeProcessPatient = useMemo(() => patients.find(p => p.id === activeProcessVisit?.patientId), [patients, activeProcessVisit]);
   const activeProcessDoctor = useMemo(() => doctors.find(d => d.id === activeProcessVisit?.doctorId), [doctors, activeProcessVisit]);
 
+  const activePatientPreviousPending = useMemo(() => {
+    const summary = getPatientPendingVisitsSummary({
+      patientId: activeProcessVisit?.patientId,
+      visits,
+      payments,
+      excludeActiveVisitId: processVisitId,
+    });
+    // Exclude the currently open visit itself so Checkout header/banner strictly shows OTHER pending visits
+    const otherVisits = summary.pendingVisits.filter(pv => pv.visitId !== processVisitId);
+    return {
+      pendingBalance: otherVisits.reduce((sum, pv) => sum + pv.balance, 0),
+      totalBilled: otherVisits.reduce((sum, pv) => sum + pv.totalDue, 0),
+      totalPaid: otherVisits.reduce((sum, pv) => sum + pv.totalPaid, 0),
+      pendingVisitsCount: otherVisits.length,
+      pendingVisits: otherVisits,
+    };
+  }, [activeProcessVisit?.patientId, visits, payments, processVisitId]);
+
   // Track if user has manually adjusted payment amount
   const isPaymentManuallyEditedRef = useRef(false);
 
@@ -239,20 +259,19 @@ export function ReceptionDeskPage() {
     refreshClinicOperations();
   }, [refreshClinicOperations]);
 
-  // Auto-prefill paymentAmount with current balance when drawer is open
+  // Auto-prefill paymentAmount with combined balance (current visit + any previous pending balance) when drawer opens
   useEffect(() => {
     if (processVisitId && activeProcessVisit) {
-      const visitPayments = payments.filter(p => p.visitId === processVisitId);
-      const totalPaid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
-      const rawGross = (activeProcessVisit.consultationFee || 0) + (activeProcessVisit.treatmentFee || 0) + (activeProcessVisit.medicineCost || 0);
-      const rawCalculatedDue = Math.max(0, rawGross - (activeProcessVisit.discount || 0));
-      const rawDue = rawGross > 0 ? rawCalculatedDue : (activeProcessVisit.amountDue || 0);
-      const currentBalance = Math.max(0, Math.round(rawDue) - totalPaid);
-      if (!isPaymentManuallyEditedRef.current && currentBalance > 0) {
-        setPaymentAmount(currentBalance);
+      const { balance: combinedBalance } = getCheckoutBillingSummary({
+        visit: activeProcessVisit,
+        visits,
+        payments,
+      });
+      if (!isPaymentManuallyEditedRef.current && combinedBalance > 0) {
+        setPaymentAmount(combinedBalance);
       }
     }
-  }, [processVisitId, activeProcessVisit, payments]);
+  }, [processVisitId, activeProcessVisit, visits, payments]);
 
   // Doctor status transition tracking
   useEffect(() => {
@@ -331,19 +350,19 @@ export function ReceptionDeskPage() {
       // 1. Live Queue Entries
       const queueItems = queue.map(q => {
         const v = visits.find(v => v.id === q.visitId);
-        const p = patients.find(p => p.id === q.patientId) || 
-                  (q as any).visit?.patient || 
-                  (v as any)?.patient ||
-                  patients.find(p => p.id === v?.patientId);
+        const p = patients.find(p => p.id === q.patientId) ||
+          (q as any).visit?.patient ||
+          (v as any)?.patient ||
+          patients.find(p => p.id === v?.patientId);
         const d = doctors.find(doc => doc.id === q.assignedDoctorId) || staff.find(s => s.id === q.assignedDoctorId);
         const isAppointment = v?.appointmentId != null;
         const isNextDayTransfer = Boolean(v?.reasonForVisit?.startsWith('[Transferred'));
         const isDoctorTransfer = !isNextDayTransfer && q.status === 'Transferred';
 
         const isDoctorHandled = v?.paymentOwner === 'DOCTOR';
-        const visitPayments = payments.filter(pay => pay.visitId === v?.id);
-        const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
-        const amountDue = v?.amountDue || 0;
+        const billing = getCheckoutBillingSummary({ visit: v, visits, payments });
+        const totalPaid = billing.totalPaid;
+        const amountDue = billing.currentVisitDue;
         const isCheckedOutPartial =
           v?.status === 'READY_FOR_PAYMENT' &&
           totalPaid > 0 &&
@@ -369,6 +388,7 @@ export function ReceptionDeskPage() {
         const paymentStatus = deriveVisitPaymentStatus({
           amountDue,
           totalPaid,
+          hasPatientPendingBalance: billing.balance > 0,
           isDoctorHandled,
           isReadyOrCompleted,
           isCancelled: stage === 'Cancelled' || v?.status === 'CANCELLED',
@@ -405,13 +425,14 @@ export function ReceptionDeskPage() {
         const oldQueueEntry = queueByVisitId.get(v.id);
 
         const isDoctorHandled = v.paymentOwner === 'DOCTOR';
-        const visitPayments = payments.filter(pay => pay.visitId === v.id);
-        const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
-        const amountDue = v.amountDue || 0;
+        const billing = getCheckoutBillingSummary({ visit: v, visits, payments });
+        const totalPaid = billing.totalPaid;
+        const amountDue = billing.currentVisitDue;
 
         const paymentStatus = deriveVisitPaymentStatus({
           amountDue,
           totalPaid,
+          hasPatientPendingBalance: billing.balance > 0,
           isDoctorHandled,
           isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
           isCancelled: v.status === 'CANCELLED',
@@ -466,13 +487,14 @@ export function ReceptionDeskPage() {
         const effectiveQueueEntry = oldQueueEntry || (v as any).queueEntry || null;
 
         const isDoctorHandled = v.paymentOwner === 'DOCTOR';
-        const visitPayments = payments.filter(pay => pay.visitId === v.id);
-        const totalPaid = visitPayments.reduce((sum, pay) => sum + pay.amount, 0);
-        const amountDue = v.amountDue || 0;
+        const billing = getCheckoutBillingSummary({ visit: v, visits, payments });
+        const totalPaid = billing.totalPaid;
+        const amountDue = billing.currentVisitDue;
 
         const paymentStatus = deriveVisitPaymentStatus({
           amountDue,
           totalPaid,
+          hasPatientPendingBalance: billing.balance > 0,
           isDoctorHandled,
           isReadyOrCompleted: ['COMPLETED', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT', 'PAID'].includes(v.status),
           isCancelled: v.status === 'CANCELLED',
@@ -1106,12 +1128,11 @@ export function ReceptionDeskPage() {
     }
 
     const v = visits.find(vis => vis.id === row.visitId);
-    const visitPayments = payments.filter(p => p.visitId === row.visitId);
-    const totalPaid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
-    const rawGross = (v?.consultationFee || 0) + (v?.treatmentFee || 0) + (v?.medicineCost || 0);
-    const calculatedDue = Math.max(0, rawGross - (v?.discount || 0));
-    const rawDue = rawGross > 0 ? calculatedDue : (v?.amountDue || 0);
-    const initialBalance = Math.max(0, Math.round(rawDue) - totalPaid);
+    const { balance: initialBalance } = getCheckoutBillingSummary({
+      visit: v,
+      visits,
+      payments,
+    });
 
     isPaymentManuallyEditedRef.current = false;
     setActiveMethod(null);
@@ -1170,10 +1191,11 @@ export function ReceptionDeskPage() {
           const med = medicines.find(m => m.id === item.medicineId);
           return sum + (item.dispensedQuantity * (med?.unitPrice || 0));
         }, 0);
-        const visitPayments = payments.filter(p => p.visitId === processVisitId);
-        const totalPaid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
-        const newDue = Math.round((activeProcessVisit?.consultationFee || 0) + (activeProcessVisit?.treatmentFee || 0) + newMedCost);
-        const newBalance = Math.max(0, newDue - totalPaid);
+        const { balance: newBalance } = getCheckoutBillingSummary({
+          visit: activeProcessVisit ? { ...activeProcessVisit, medicineCost: newMedCost } : undefined,
+          visits,
+          payments,
+        });
         isPaymentManuallyEditedRef.current = false;
         if (newBalance > 0) {
           setPaymentAmount(newBalance);
@@ -1201,13 +1223,15 @@ export function ReceptionDeskPage() {
       return;
     }
 
-    const visitPayments = payments.filter(p => p.visitId === processVisitId);
-    const totalPaid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
-    const rawGross = (activeProcessVisit?.consultationFee || 0) + (activeProcessVisit?.treatmentFee || 0) + (activeProcessVisit?.medicineCost || 0);
-    const calculatedDue = Math.max(0, rawGross - (activeProcessVisit?.discount || 0));
-    const rawDue = rawGross > 0 ? calculatedDue : (activeProcessVisit?.amountDue || 0);
-    const amountDue = Math.round(rawDue);
-    const balance = Math.max(0, amountDue - totalPaid);
+    const {
+      balance,
+      openingPreviousPending,
+    } = getCheckoutBillingSummary({
+      visit: activeProcessVisit,
+      visits,
+      payments,
+    });
+    const previousPendingDue = Math.max(openingPreviousPending, activePatientPreviousPending.pendingBalance);
 
     if (amt > balance) {
       toast.error(`Payment amount cannot exceed remaining balance (₹${balance})`);
@@ -1248,7 +1272,8 @@ export function ReceptionDeskPage() {
       isPartial,
       remainingBalance: balance - amt,
       reasonText: paymentReason === 'Other' ? paymentReasonOther.trim() : paymentReason,
-      altPhoneText: altPhone.trim()
+      altPhoneText: altPhone.trim(),
+      includePreviousPending: previousPendingDue > 0
     });
   };
 
@@ -1257,9 +1282,10 @@ export function ReceptionDeskPage() {
     setIsRecordingPayment(true);
 
     try {
-      const { visitId, amount, method, finalNotes } = pendingPaymentConfirmation;
-      const result = await recordPayment(visitId, amount, method, finalNotes);
+      const { visitId, amount, method, finalNotes, includePreviousPending } = pendingPaymentConfirmation;
+      const result = await recordPayment(visitId, amount, method, finalNotes, undefined, includePreviousPending);
       if (result.success) {
+        await refreshClinicOperations();
         toast.success(`Payment of ₹${amount} via ${method} recorded successfully!`, { duration: 4000 });
         setPendingPaymentConfirmation(null);
         isPaymentManuallyEditedRef.current = false;
@@ -1332,8 +1358,8 @@ export function ReceptionDeskPage() {
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight whitespace-nowrap">Reception Desk</h1>
             {selectedDate !== todayStr && (
               <Badge className={`font-semibold px-2.5 py-0.5 text-xs ${selectedDate < todayStr
-                  ? 'bg-amber-100 text-amber-800 border-amber-200'
-                  : 'bg-purple-100 text-purple-800 border-purple-200 animate-pulse'
+                ? 'bg-amber-100 text-amber-800 border-amber-200'
+                : 'bg-purple-100 text-purple-800 border-purple-200 animate-pulse'
                 }`}>
                 Viewing: {selectedDate === tomorrowStr ? 'Tomorrow' : selectedDate === yesterdayStr ? 'Yesterday' : selectedDate}
               </Badge>
@@ -1602,21 +1628,19 @@ export function ReceptionDeskPage() {
                       setAwaitingCheckInSearch('');
                       setIsAwaitingCheckInOpen(true);
                     }}
-                    className={`h-9 px-3 rounded-lg text-xs font-semibold gap-2 border transition-colors ${
-                      todayPendingAppointments.length > 0
+                    className={`h-9 px-3 rounded-lg text-xs font-semibold gap-2 border transition-colors ${todayPendingAppointments.length > 0
                         ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
                         : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
-                    }`}
+                      }`}
                   >
                     <Calendar className={`w-3.5 h-3.5 ${todayPendingAppointments.length > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
                     <span>Awaiting Check-In</span>
                     <Badge
                       variant="secondary"
-                      className={`px-1.5 py-0 h-5 text-[11px] font-bold ${
-                        todayPendingAppointments.length > 0
+                      className={`px-1.5 py-0 h-5 text-[11px] font-bold ${todayPendingAppointments.length > 0
                           ? 'bg-amber-600 text-white hover:bg-amber-600'
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-100'
-                      }`}
+                        }`}
                     >
                       {todayPendingAppointments.length}
                     </Badge>
@@ -2241,10 +2265,10 @@ export function ReceptionDeskPage() {
                               const cleanAltPhoneMatch = cleanQ.length >= 3 && p.alternatePhone ? p.alternatePhone.replace(/\D/g, '').includes(cleanQ) : false;
                               return nameMatch || phoneMatch || altPhoneMatch || cleanPhoneMatch || cleanAltPhoneMatch;
                             }).length === 0 && (
-                              <div className="px-3 py-6 text-center text-sm text-slate-500">
-                                No patients found.
-                              </div>
-                            )}
+                                <div className="px-3 py-6 text-center text-sm text-slate-500">
+                                  No patients found.
+                                </div>
+                              )}
                           </div>
                         </>
                       )}
@@ -2615,11 +2639,27 @@ export function ReceptionDeskPage() {
           className="w-full max-w-[100vw] sm:max-w-[680px] p-0 flex flex-col bg-slate-50 h-full"
         >
           <SheetTitle className="sr-only">Checkout & Billing</SheetTitle>
-          <div className="h-16 px-6 border-b border-slate-200 bg-white flex flex-col justify-center shrink-0">
-            <h2 className="text-lg font-semibold text-slate-900">Checkout & Billing</h2>
-            <p className="text-xs text-slate-500">
-              {activeProcessPatient?.name ? `${activeProcessPatient.name} • ` : ''}Doctor: {activeProcessDoctor?.name || 'Not assigned'}
-            </p>
+          <div className="px-6 py-3 pr-12 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">Checkout & Billing</h2>
+              <p className="text-xs text-slate-500">
+                {activeProcessPatient?.name ? `${activeProcessPatient.name} • ` : ''}Doctor: {activeProcessDoctor?.name || 'Not assigned'}
+              </p>
+            </div>
+            {activePatientPreviousPending.pendingBalance > 0 && (
+              <div
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 shadow-2xs"
+                title="Unpaid balance from previous visits"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span className="text-xs font-bold">
+                  Pending Balance: ₹{activePatientPreviousPending.pendingBalance.toLocaleString('en-IN')}
+                </span>
+                <span className="text-[11px] font-medium text-amber-700 hidden sm:inline">
+                  (Paid ₹{activePatientPreviousPending.totalPaid.toLocaleString('en-IN')} of ₹{activePatientPreviousPending.totalBilled.toLocaleString('en-IN')})
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -2634,23 +2674,28 @@ export function ReceptionDeskPage() {
               const hasCompletedDispensing = dispensings.some(d => d.visitId === processVisitId);
               const isDispensingStep = hasPrescription && !hasCompletedDispensing;
 
-              const visitPayments = payments.filter(p => p.visitId === processVisitId);
-              const totalPaid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
-              const discount = activeProcessVisit?.discount || 0;
-              const rawGross = (activeProcessVisit?.consultationFee || 0) + (activeProcessVisit?.treatmentFee || 0) + (activeProcessVisit?.medicineCost || 0);
-              const rawCalculatedDue = Math.max(0, rawGross - discount);
-              const rawDue = rawGross > 0 ? rawCalculatedDue : (activeProcessVisit?.amountDue || 0);
-              const amountDue = Math.round(rawDue);
-              const balance = Math.max(0, amountDue - totalPaid);
-              const roundOff = Number((amountDue - rawDue).toFixed(2));
+              const {
+                checkoutPayments: visitPayments,
+                totalPaidOverall,
+                discount,
+                roundOff,
+                previousBilledTotal,
+                openingPreviousPending: previousPendingDue,
+                openingPreviousPendingVisits,
+                grandTotal,
+                balance,
+              } = getCheckoutBillingSummary({
+                visit: activeProcessVisit,
+                visits,
+                payments,
+              });
 
-              const hasCompletedPayment = isDoctorHandled || activeProcessVisit?.status === 'COMPLETED' || (balance <= 0 && (!hasPrescription || hasCompletedDispensing));
-              // Only a step if dispensing is done AND balance is still > 0
+              const hasCompletedPayment = isDoctorHandled || (balance <= 0 && (!hasPrescription || hasCompletedDispensing));
+              // Keep payment open if dispensing is done AND combined balance (current + previous pending) is > 0
               const isPaymentStep = !isDoctorHandled && (!hasPrescription || hasCompletedDispensing) && balance > 0;
-              // Workflow is completed only when visit is COMPLETED or when both dispensing is done AND payment is completely paid (or handled by doctor)
               const isWorkflowCompleted = isDoctorHandled
                 ? (!hasPrescription || hasCompletedDispensing)
-                : (activeProcessVisit?.status === 'COMPLETED' || ((!hasPrescription || hasCompletedDispensing) && balance <= 0));
+                : (balance <= 0 && (!hasPrescription || hasCompletedDispensing));
               const activeConsultation = consultations.find(c => c.visitId === processVisitId);
 
               return (
@@ -2891,45 +2936,6 @@ export function ReceptionDeskPage() {
                       </div>
                     ) : (
                       <>
-                        {visitPayments.length > 0 && (
-                          <div className="mb-4 space-y-2">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Payments</h4>
-                            <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 overflow-hidden shadow-xs">
-                              {visitPayments.map((p, idx) => (
-                                <div key={p.id || idx} className="p-3 flex justify-between items-start gap-2">
-                                  <div className="space-y-0.5 flex-1 min-w-0">
-                                    <div className="flex items-center gap-2">
-                                      <span className="font-semibold text-slate-800 text-sm">{p.method}</span>
-                                      <span className="text-[11px] text-slate-400">
-                                        {new Date(p.createdAt || p.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                      </span>
-                                    </div>
-                                    {p.notes && (
-                                      <p className="text-xs text-slate-600 italic break-words">{p.notes}</p>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <span className="font-bold text-slate-900 text-sm">₹{p.amount}</span>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      loading={printingDocKey === `receipt:${p.id}`}
-                                      loadingText="Opening..."
-                                      onClick={() => handlePrintDocument('receipt', p.id)}
-                                      title="Print Receipt for this payment"
-                                      className="h-7 px-2 text-teal-600 hover:bg-teal-50 text-xs flex items-center gap-1"
-                                    >
-                                      <Receipt className="w-3.5 h-3.5" />
-                                      <span className="hidden sm:inline">Receipt</span>
-                                    </Button>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
                         {isPaymentStep ? (
                           <div className="space-y-5 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
                             <div className="space-y-2 text-xs">
@@ -2969,17 +2975,41 @@ export function ReceptionDeskPage() {
                                   <span>{roundOff > 0 ? `+₹${roundOff.toFixed(2)}` : `-₹${Math.abs(roundOff).toFixed(2)}`}</span>
                                 </div>
                               )}
+                              {previousPendingDue > 0 && (
+                                <div className="bg-amber-50/90 text-amber-900 border border-amber-200/80 rounded-md px-2.5 py-2 space-y-1">
+                                  <div className="flex justify-between items-center gap-2">
+                                    <span className="font-semibold text-xs">Previous Visit(s) Carried Forward</span>
+                                    <span className="font-bold text-amber-900 text-xs shrink-0">
+                                      ₹{previousBilledTotal.toLocaleString('en-IN')}
+                                    </span>
+                                  </div>
+                                  <div className="space-y-0.5 text-[11px] text-amber-800">
+                                    {openingPreviousPendingVisits.map((pv) => (
+                                      <div key={pv.visitId} className="flex justify-between gap-2">
+                                        <span className="truncate">
+                                          {pv.visitDate ? formatDateDMY(pv.visitDate) : 'Earlier'} ({pv.reasonForVisit})
+                                        </span>
+                                        <span className="shrink-0 font-medium">
+                                          {pv.paidPreviously > 0
+                                            ? `Billed ₹${pv.totalBilled.toLocaleString('en-IN')} • Earlier Paid ₹${pv.paidPreviously.toLocaleString('en-IN')}`
+                                            : `Due ₹${pv.amount.toLocaleString('en-IN')}`}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
                               <div className="pt-2 border-t border-slate-100 flex justify-between font-semibold text-slate-900 text-sm">
-                                <span>Total Due</span>
-                                <span>₹{amountDue}</span>
+                                <span>{previousBilledTotal > 0 ? 'Total Charges' : 'Total Due'}</span>
+                                <span>₹{grandTotal.toLocaleString('en-IN')}</span>
                               </div>
                               <div className="flex justify-between font-semibold text-emerald-600 text-sm">
                                 <span>Total Paid</span>
-                                <span>₹{totalPaid}</span>
+                                <span>₹{totalPaidOverall.toLocaleString('en-IN')}</span>
                               </div>
                               <div className="pt-2 border-t border-slate-100 flex justify-between font-bold text-slate-900 text-base">
-                                <span>Balance</span>
-                                <span>₹{balance}</span>
+                                <span>{previousPendingDue > 0 ? 'Pending Balance Due' : 'Balance'}</span>
+                                <span>₹{balance.toLocaleString('en-IN')}</span>
                               </div>
                             </div>
 

@@ -11,7 +11,21 @@ export const createPurchaseOrderSchema = z.object({
     supplierId: z.string().trim().min(1, 'Supplier is required'),
     orderDate: z.string().optional(),
     notes: z.string().trim().optional(),
-    items: z.array(createPurchaseOrderItemSchema).min(1, 'At least one medicine item is required')
+    receiveImmediately: z.boolean().optional(),
+    items: z.array(createPurchaseOrderItemSchema).min(1, 'At least one medicine item is required'),
+    bill: z.object({
+      invoiceNumber: z.string().trim().min(1, 'Invoice number is required'),
+      invoiceDate: z.string().optional(),
+      amount: z.number().positive('Bill amount must be greater than 0'),
+      billImageUrl: z.string().optional().nullable(),
+      notes: z.string().trim().optional()
+    }).optional(),
+    initialPayment: z.object({
+      amount: z.number().positive('Payment amount must be greater than 0'),
+      method: z.enum(['Cash', 'Bank Transfer', 'UPI']),
+      date: z.string().optional(),
+      notes: z.string().trim().optional()
+    }).optional()
   })
 });
 

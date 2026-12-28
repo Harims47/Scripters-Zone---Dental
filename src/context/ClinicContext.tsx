@@ -46,7 +46,7 @@ interface ClinicContextType {
 
   // Phase 0P.5
   completeDispensing: (visitId: string, prescriptionId: string, items: { medicineId: string, prescribedQuantity: number, dispensedQuantity: number }[]) => Promise<{ success: boolean, error?: string }>
-  recordPayment: (visitId: string, amount: number, method: 'Cash' | 'GPay' | 'Credit Card' | 'Debit Card', notes?: string, isFinalPayment?: boolean) => Promise<{ success: boolean, error?: string }>
+  recordPayment: (visitId: string, amount: number, method: 'Cash' | 'GPay' | 'Credit Card' | 'Debit Card', notes?: string, isFinalPayment?: boolean, includePreviousPending?: boolean) => Promise<{ success: boolean, error?: string }>
   adjustMedicineStock: (id: string, adjustment: number | { quantity: number, type: 'ADD' | 'SUBTRACT', reason: string }, defaultReason?: string) => Promise<{ success: boolean, error?: string, medicine?: Medicine }>
 }
 
@@ -723,25 +723,53 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const recordPayment = async (visitId: string, amount: number, method: 'Cash' | 'GPay' | 'Credit Card' | 'Debit Card', notes?: string, isFinalPayment?: boolean) => {
+  const recordPayment = async (
+    visitId: string,
+    amount: number,
+    method: 'Cash' | 'GPay' | 'Credit Card' | 'Debit Card',
+    notes?: string,
+    isFinalPayment?: boolean,
+    includePreviousPending?: boolean
+  ) => {
     try {
-      const res = await api.post<{ payment: Payment, visit: Visit }>('/api/payments', {
+      const res = await api.post<{ payment: Payment, payments?: Payment[], visit: Visit, updatedVisits?: Visit[] }>('/api/payments', {
         visitId,
         amount,
         method,
         notes,
-        isFinalPayment
+        isFinalPayment,
+        ...(includePreviousPending ? { includePreviousPending: true } : {})
       });
 
-      const payment = res.payment || (res as any).data?.payment;
-      const updatedVisit = res.visit || (res as any).data?.visit;
+      const createdList: Payment[] =
+        Array.isArray(res.payments) && res.payments.length > 0
+          ? res.payments
+          : (res.payment ? [res.payment] : ((res as any).data?.payment ? [(res as any).data.payment] : []));
+      const updatedVisitsList: Visit[] =
+        Array.isArray(res.updatedVisits) && res.updatedVisits.length > 0
+          ? res.updatedVisits
+          : (res.visit ? [res.visit] : ((res as any).data?.visit ? [(res as any).data.visit] : []));
 
-      if (payment) setPayments(prev => [...prev, payment]);
-      if (updatedVisit) {
-        setVisits(prev => prev.map(v => v.id === visitId ? updatedVisit : v));
-        if (updatedVisit.status === 'COMPLETED' || updatedVisit.status === 'READY_FOR_PAYMENT') {
-          setQueue(prev => prev.map(q => q.visitId === visitId ? { ...q, status: 'Completed' } : q));
-        }
+      if (createdList.length > 0) {
+        setPayments(prev => {
+          const existingIds = new Set(prev.map(p => p.id));
+          const fresh = createdList.filter(p => p && !existingIds.has(p.id));
+          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        });
+      }
+
+      if (updatedVisitsList.length > 0) {
+        const updatedMap = new Map<string, Visit>(updatedVisitsList.map(v => [v.id, v]));
+        setVisits(prev => prev.map(v => updatedMap.get(v.id) || v));
+        setQueue(prev =>
+          prev.map(q => {
+            const uv = updatedMap.get(q.visitId);
+            if (uv && (uv.status === 'COMPLETED' || uv.status === 'READY_FOR_PAYMENT')) {
+              return { ...q, status: 'Completed' };
+            }
+            return q;
+          })
+        );
       }
 
       return { success: true }

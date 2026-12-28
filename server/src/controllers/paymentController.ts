@@ -70,7 +70,7 @@ export const getPayment = async (req: Request, res: Response, next: NextFunction
 
 export const createPayment = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { visitId, amount, method, notes, isFinalPayment } = req.body;
+    const { visitId, amount, method, notes, includePreviousPending } = req.body;
 
     const result = await prisma.$transaction(async (tx) => {
       // Lock the visit row to prevent concurrent partial payment races (MySQL parameterized)
@@ -125,30 +125,79 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
         }
       }
 
-      const totalPaid = visit.payments.reduce((sum: number, p: any) => sum + p.amount, 0);
-      const balance = Math.max(0, expectedAmount - totalPaid);
+      const validCurrentPayments = (visit.payments || []).filter(
+        (p: any) => !p.status || p.status === 'Paid' || p.status === 'Completed'
+      );
+      const totalPaid = validCurrentPayments.reduce((sum: number, p: any) => sum + p.amount, 0);
+      const currentBalance = Math.max(0, expectedAmount - totalPaid);
 
-      if (visit.status === 'COMPLETED' || balance <= 0) {
+      // Build ordered allocation targets: current visit first, then previous pending visits (oldest first)
+      type AllocTarget = { targetVisit: any; remainingBalance: number };
+      const allocationTargets: AllocTarget[] = [];
+      if (currentBalance > 0) {
+        allocationTargets.push({ targetVisit: visit, remainingBalance: currentBalance });
+      }
+
+      let previousPendingTotal = 0;
+      if (includePreviousPending) {
+        const otherVisits = await tx.visit.findMany({
+          where: {
+            patientId: visit.patientId,
+            id: { not: visit.id },
+            status: { notIn: ['CANCELLED', 'COMPLETED'] },
+            ...(userRole === 'Receptionist' ? { paymentOwner: { not: 'DOCTOR' } } : {})
+          },
+          include: {
+            patient: true,
+            payments: true,
+            prescription: { include: { items: true } },
+            dispensing: true
+          },
+          orderBy: { createdAt: 'asc' }
+        });
+
+        for (const pv of otherVisits) {
+          const pvValidPayments = (pv.payments || []).filter(
+            (p: any) => !p.status || p.status === 'Paid' || p.status === 'Completed'
+          );
+          const pvPaid = pvValidPayments.reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0);
+          if (pvPaid <= 0 && !['READY_FOR_PAYMENT', 'READY_FOR_RECEPTION'].includes(pv.status)) {
+            continue;
+          }
+          const pvGross = (pv.consultationFee || 0) + (pv.treatmentFee || 0) + (pv.medicineCost || 0);
+          const pvNet = Math.max(0, pvGross - (pv.discount || 0));
+          const pvExpected = pv.amountDue != null && pv.amountDue > 0 ? Math.round(pv.amountDue) : Math.round(pvNet);
+          const pvBal = Math.max(0, pvExpected - Math.round(pvPaid));
+          if (pvBal > 0) {
+            await tx.$queryRaw`SELECT 1 FROM \`Visit\` WHERE id = ${pv.id} FOR UPDATE`;
+            previousPendingTotal += pvBal;
+            allocationTargets.push({ targetVisit: pv, remainingBalance: pvBal });
+          }
+        }
+      }
+
+      const totalCombinedBalance = currentBalance + previousPendingTotal;
+
+      if (totalCombinedBalance <= 0) {
         throw { status: 409, message: 'Payment already completed for this visit.' };
       }
 
-      // Check state readiness
+      // Check state readiness on active visit (allow COMPLETED current visit when paying carried-over previous pending balance)
       const isDoctorHandling = visit.paymentOwner === 'DOCTOR';
+      const settlingCarriedForwardOnly = currentBalance === 0 && Boolean(includePreviousPending) && previousPendingTotal > 0;
       if (isDoctorHandling && (userRole === 'Duty Doctor' || userRole === 'Head Doctor')) {
-        // Allowed in WITH_DOCTOR, READY_FOR_RECEPTION, or READY_FOR_PAYMENT
-        if (!['WITH_DOCTOR', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT'].includes(visit.status)) {
+        if (!['WITH_DOCTOR', 'READY_FOR_RECEPTION', 'READY_FOR_PAYMENT'].includes(visit.status) && !settlingCarriedForwardOnly) {
           throw { status: 409, message: `Cannot process payment for visit in status: ${visit.status}` };
         }
       } else {
         if (visit.status === 'READY_FOR_RECEPTION') {
-          // If there's a prescription but no dispensing, it's not ready
           if (visit.prescription) {
             const disp = await tx.dispensing.findUnique({ where: { visitId } });
             if (!disp) {
               throw { status: 409, message: 'Visit requires dispensing before payment can be collected.' };
             }
           }
-        } else if (visit.status !== 'READY_FOR_PAYMENT') {
+        } else if (visit.status !== 'READY_FOR_PAYMENT' && !settlingCarriedForwardOnly) {
           throw { status: 409, message: `Cannot process payment for visit in status: ${visit.status}` };
         }
       }
@@ -157,11 +206,11 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
         throw { status: 400, message: 'Payment amount must be greater than zero.' };
       }
 
-      if (amount > balance) {
-        throw { status: 400, message: `Payment amount (₹${amount}) exceeds remaining balance (₹${balance}).` };
+      if (amount > totalCombinedBalance) {
+        throw { status: 400, message: `Payment amount (₹${amount}) exceeds remaining balance (₹${totalCombinedBalance}).` };
       }
 
-      const isPartial = amount < balance;
+      const isPartial = amount < totalCombinedBalance;
 
       // Partial payment authoritative validation
       if (isPartial) {
@@ -177,95 +226,124 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
         }
       }
 
-      // Create Payment (inherit visit date for backdated visits so revenue reports match clinical day)
-      const backdateTs = getEffectiveVisitTimestamp(visit);
-      const paymentDate = backdateTs || new Date();
-      const payment = await tx.payment.create({
-        data: {
-          visitId: visit.id,
-          patientId: visit.patientId,
-          amount,
-          method,
-          notes: notes ? notes.trim() : undefined,
-          status: 'Completed',
-          date: paymentDate.toISOString(),
-          ...(backdateTs ? { createdAt: backdateTs } : {})
-        }
-      });
+      let remainingToAllocate = amount;
+      const createdPayments: any[] = [];
+      const updatedVisits: any[] = [];
+      let updatedPrimaryVisit: any = visit;
 
-      let updatedVisit: any = visit;
-      const newBalance = balance - amount;
-      const hasPendingDispensing = (visit.prescription?.items?.length ?? 0) > 0 && !visit.dispensing;
+      for (const target of allocationTargets) {
+        if (remainingToAllocate <= 0) break;
+        const allocAmount = Math.min(remainingToAllocate, target.remainingBalance);
+        if (allocAmount <= 0) continue;
+        remainingToAllocate -= allocAmount;
 
-      // A partial payment must NOT set Visit.status = 'COMPLETED' (so remaining balance stays on Partial Payments).
-      // However, if no medicines remain to dispense, mark Visit READY_FOR_PAYMENT and QueueEntry Completed
-      // so Reception Desk no longer shows "Ready at Reception".
-      if (newBalance === 0) {
-        if (hasPendingDispensing) {
-          // Keep visit in READY_FOR_RECEPTION so Reception can dispense medicines
-          updatedVisit = await tx.visit.update({
-            where: { id: visit.id },
-            data: { status: 'READY_FOR_RECEPTION' },
-            include: { patient: true, payments: true, prescription: true, dispensing: true }
-          });
+        const tv = target.targetVisit;
+        // Anchor timestamp to the checkout visit (`visit`), not the older target visit being paid off
+        const backdateTs = getEffectiveVisitTimestamp(visit);
+        const paymentDate = backdateTs || new Date();
+        const paymentRow = await tx.payment.create({
+          data: {
+            visitId: tv.id,
+            collectedDuringVisitId: visit.id,
+            patientId: tv.patientId,
+            amount: allocAmount,
+            method,
+            notes: notes ? notes.trim() : undefined,
+            status: 'Completed',
+            date: paymentDate.toISOString(),
+            ...(backdateTs ? { createdAt: backdateTs } : {})
+          }
+        });
+        createdPayments.push(paymentRow);
 
-          const qEntry = await tx.queueEntry.findUnique({ where: { visitId: visit.id } });
-          if (qEntry && qEntry.status !== 'Ready at Reception') {
-            await tx.queueEntry.update({
-              where: { id: qEntry.id },
-              data: { status: 'Ready at Reception' }
+        const newTvBalance = target.remainingBalance - allocAmount;
+        const tvHasPendingDispensing = (tv.prescription?.items?.length ?? 0) > 0 && !tv.dispensing;
+        let nextTv: any = tv;
+
+        if (newTvBalance === 0) {
+          if (tvHasPendingDispensing) {
+            nextTv = await tx.visit.update({
+              where: { id: tv.id },
+              data: { status: 'READY_FOR_RECEPTION' },
+              include: { patient: true, payments: true, prescription: true, dispensing: true }
+            });
+            const qEntry = await tx.queueEntry.findUnique({ where: { visitId: tv.id } });
+            if (qEntry && qEntry.status !== 'Ready at Reception') {
+              await tx.queueEntry.update({ where: { id: qEntry.id }, data: { status: 'Ready at Reception' } });
+            }
+          } else {
+            nextTv = await tx.visit.update({
+              where: { id: tv.id },
+              data: { status: 'COMPLETED' },
+              include: { patient: true, payments: true, prescription: true, dispensing: true }
+            });
+            const qEntry = await tx.queueEntry.findUnique({ where: { visitId: tv.id } });
+            if (qEntry && qEntry.status !== 'Completed') {
+              await tx.queueEntry.update({ where: { id: qEntry.id }, data: { status: 'Completed' } });
+            }
+            if (tv.appointmentId) {
+              await tx.appointment.update({
+                where: { id: tv.appointmentId },
+                data: {
+                  status: 'Completed',
+                  ...(tv.doctorId && { providerId: tv.doctorId })
+                }
+              }).catch(() => {});
+            }
+          }
+        } else if (!tvHasPendingDispensing) {
+          if (tv.status !== 'READY_FOR_PAYMENT') {
+            nextTv = await tx.visit.update({
+              where: { id: tv.id },
+              data: { status: 'READY_FOR_PAYMENT' },
+              include: { patient: true, payments: true, prescription: true, dispensing: true }
+            });
+          } else {
+            nextTv = await tx.visit.findUnique({
+              where: { id: tv.id },
+              include: { patient: true, payments: true, prescription: true, dispensing: true }
             });
           }
-        } else {
-          updatedVisit = await tx.visit.update({
+          const qEntry = await tx.queueEntry.findUnique({ where: { visitId: tv.id } });
+          if (qEntry && qEntry.status !== 'Completed') {
+            await tx.queueEntry.update({ where: { id: qEntry.id }, data: { status: 'Completed' } });
+          }
+        }
+
+        updatedVisits.push(nextTv);
+        if (tv.id === visit.id) {
+          updatedPrimaryVisit = nextTv;
+        }
+      }
+
+      // If primary visit had ₹0 own balance (only previous pending was paid), finalize primary visit too
+      if (currentBalance === 0 && visit.status !== 'COMPLETED') {
+        const primaryHasPendingDispensing = (visit.prescription?.items?.length ?? 0) > 0 && !visit.dispensing;
+        if (!primaryHasPendingDispensing) {
+          updatedPrimaryVisit = await tx.visit.update({
             where: { id: visit.id },
             data: { status: 'COMPLETED' },
             include: { patient: true, payments: true, prescription: true, dispensing: true }
           });
-          
-          // Ensure QueueEntry is marked Completed
           const qEntry = await tx.queueEntry.findUnique({ where: { visitId: visit.id } });
           if (qEntry && qEntry.status !== 'Completed') {
-            await tx.queueEntry.update({
-              where: { id: qEntry.id },
-              data: { status: 'Completed' }
-            });
+            await tx.queueEntry.update({ where: { id: qEntry.id }, data: { status: 'Completed' } });
           }
-
-          // If linked to an appointment, mark it Completed and persist the doctor who completed it
-          if (visit.appointmentId) {
-            await tx.appointment.update({
-              where: { id: visit.appointmentId },
-              data: {
-                status: 'Completed',
-                ...(visit.doctorId && { providerId: visit.doctorId })
-              }
-            }).catch(() => {});
-          }
-        }
-      } else if (!hasPendingDispensing) {
-        if (visit.status !== 'READY_FOR_PAYMENT') {
-          updatedVisit = await tx.visit.update({
-            where: { id: visit.id },
-            data: { status: 'READY_FOR_PAYMENT' },
-            include: { patient: true, payments: true, prescription: true, dispensing: true }
-          });
-        }
-
-        const qEntry = await tx.queueEntry.findUnique({ where: { visitId: visit.id } });
-        if (qEntry && qEntry.status !== 'Completed') {
-          await tx.queueEntry.update({
-            where: { id: qEntry.id },
-            data: { status: 'Completed' }
-          });
+          updatedVisits.push(updatedPrimaryVisit);
         }
       }
 
-      return { payment, visit: updatedVisit };
+      return {
+        payment: createdPayments[0],
+        payments: createdPayments,
+        visit: updatedPrimaryVisit,
+        updatedVisits
+      };
     });
 
     // Asynchronously queue payment receipt notification
     const { NotificationService } = await import('../services/communication/NotificationService');
+    const totalNotifAmount = (result.payments || [result.payment]).reduce((s: number, p: any) => s + (p?.amount || 0), 0);
     NotificationService.requestNotification({
       type: 'PAYMENT_RECEIPT',
       patientId: result.payment.patientId,
@@ -273,7 +351,7 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
       entityId: result.payment.id,
       paymentOwner: result.visit.paymentOwner,
       variables: {
-        amount: result.payment.amount,
+        amount: totalNotifAmount,
         paymentMethod: result.payment.method,
         receiptNumber: `RCPT-${result.payment.id.substring(0, 8).toUpperCase()}`,
         date: new Date(result.payment.date).toLocaleDateString('en-IN'),
