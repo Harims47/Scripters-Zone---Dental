@@ -14,6 +14,7 @@ export const ROUTE_MODULE_MAP: Record<string, ClinicModule> = {
   '/reception/dispensing': 'Dispensing',
   '/billing': 'Billing',
   '/reimbursement': 'Reimbursement',
+  '/audit-trail': 'Audit Trail',
   '/lab': 'Lab',
   '/payments': 'Payments',
   '/partial-payments': 'Partial Payments',
@@ -42,6 +43,11 @@ export function canAccessRoute(role: ClinicRole, path: string, userPermissions?:
     return role === 'Head Doctor'
   }
 
+  // Invariant: Audit Trail is strictly Head Doctor only
+  if (path.startsWith('/audit-trail')) {
+    return role === 'Head Doctor'
+  }
+
   // Invariant: System Monitor is strictly Head Doctor only
   if (path.startsWith('/system-monitor')) {
     return role === 'Head Doctor'
@@ -62,6 +68,11 @@ export function canAccessRoute(role: ClinicRole, path: string, userPermissions?:
 
   // Invariant: Reimbursement is strictly Head Doctor only
   if (requiredModule === 'Reimbursement' && role !== 'Head Doctor') {
+    return false
+  }
+
+  // Invariant: Audit Trail is strictly Head Doctor only
+  if (requiredModule === 'Audit Trail' && role !== 'Head Doctor') {
     return false
   }
 

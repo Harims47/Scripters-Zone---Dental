@@ -52,6 +52,7 @@ import settingsRoutes from './routes/settingsRoutes';
 import externalAdviceRoutes from './routes/externalAdviceRoutes';
 import labRoutes from './routes/labRoutes';
 import monitoringRoutes from './routes/monitoringRoutes';
+import auditTrailRoutes from './routes/auditTrailRoutes';
 import { responseErrorCaptureMiddleware, pruneOldSystemErrors } from './services/monitoringService';
 import { apiLimiter } from './middleware/rateLimiters';
 import { QueueRunner } from './services/communication/queueRunner';
@@ -187,6 +188,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/external-advice', externalAdviceRoutes);
 app.use('/api/labs', labRoutes);
 app.use('/api/monitoring', monitoringRoutes);
+app.use('/api/audit-trail', auditTrailRoutes);
 
 // Public Health & Uptime Probe Endpoint (Zero sensitive DB host/user details exposed)
 app.get('/api/health', async (req, res) => {

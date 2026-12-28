@@ -71,7 +71,7 @@ export const DEFAULT_ROLE_MODULES: Record<string, string[]> = {
   'Head Doctor': [
     'Dashboard', 'Reception Desk', 'Partial Payments', 'Patients', 'Appointments',
     'Queue', 'Doctor Workspace', 'Prescriptions', 'Inventory', 'Dispensing',
-    'Billing', 'Payments', 'Staff Management', 'Settings', 'Reports', 'Reimbursement'
+    'Billing', 'Payments', 'Staff Management', 'Settings', 'Reports', 'Reimbursement', 'Audit Trail'
   ],
   'Duty Doctor': ['Dashboard', 'Patients', 'Queue', 'Doctor Workspace', 'Prescriptions', 'Reimbursement'],
   'Receptionist': [
@@ -89,9 +89,10 @@ export function getUserPermissions(user: any): string[] {
     const customList = staffPermissions as string[];
     const set = new Set(customList);
 
-    // Invariant: Reports is strictly Head Doctor only
+    // Invariant: Reports and Audit Trail are strictly Head Doctor only
     if (user.role !== 'Head Doctor') {
       set.delete('Reports');
+      set.delete('Audit Trail');
     }
 
     // Sub-modules linked to visible sidebar menu modules

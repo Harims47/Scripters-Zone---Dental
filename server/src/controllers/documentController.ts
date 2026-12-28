@@ -502,11 +502,147 @@ async function resolveCheckoutFinancialsForVisit(visit: any) {
   };
 }
 
+async function resolveLaterVisitsFor(visit: any) {
+  if (!visit?.patientId || !visit?.createdAt) return [];
+  return prisma.visit.findMany({
+    where: {
+      patientId: visit.patientId,
+      id: { not: visit.id },
+      status: { not: 'CANCELLED' },
+      createdAt: { gt: visit.createdAt }
+    },
+    select: { id: true, createdAt: true, treatmentFee: true },
+    orderBy: { createdAt: 'asc' }
+  });
+}
+
+function buildAuditAdjustedComponents(
+  visit: any,
+  effectiveAuditAmount: number,
+  baseTreatments: ReturnType<typeof extractTreatmentBreakdowns>
+) {
+  const rawMedicines = (visit.dispensing?.items || [])
+    .map((item: any) => {
+      const qty = item.dispensedQuantity ?? item.prescribedQuantity ?? 0;
+      const unitPrice = item.medicine?.unitPrice || 0;
+      return {
+        name: item.medicine?.name || 'Medicine',
+        quantity: qty,
+        unitPrice,
+        total: Math.round(qty * unitPrice * 100) / 100
+      };
+    })
+    .filter((m: any) => m.quantity > 0);
+
+  const rawMedicineCost = Math.round((visit.medicineCost ?? computeVisitMedicineCost(visit)) * 100) / 100;
+  const origConsult = Math.round((visit.consultationFee || 0) * 100) / 100;
+  const origTreat = Math.round((visit.treatmentFee || 0) * 100) / 100;
+  const hasTreatments = origTreat > 0 || baseTreatments.length > 0;
+
+  let auditConsult = 0;
+  let auditTreat = 0;
+  let auditMedCost = 0;
+  let auditMedicines: Array<{ name: string; quantity: number; unitPrice: number; total: number }> = [];
+
+  // Preserve exact medicine line items whenever audit total covers them cleanly
+  if (rawMedicineCost > 0 && effectiveAuditAmount >= rawMedicineCost) {
+    auditMedCost = rawMedicineCost;
+    auditMedicines = rawMedicines;
+  } else if (rawMedicineCost > 0 && origConsult === 0 && !hasTreatments) {
+    auditMedCost = effectiveAuditAmount;
+    auditMedicines = [{ name: 'Pharmacy & Prescribed Medicines', quantity: 1, unitPrice: effectiveAuditAmount, total: effectiveAuditAmount }];
+  }
+
+  const remaining = Math.max(0, Math.round((effectiveAuditAmount - auditMedCost) * 100) / 100);
+
+  if (hasTreatments && origConsult > 0) {
+    if (remaining >= origConsult) {
+      auditConsult = origConsult;
+      auditTreat = Math.round((remaining - origConsult) * 100) / 100;
+    } else if (origTreat > 0) {
+      auditConsult = Math.round((origConsult / (origConsult + origTreat)) * remaining);
+      auditTreat = Math.round((remaining - auditConsult) * 100) / 100;
+    } else {
+      auditConsult = remaining;
+      auditTreat = 0;
+    }
+  } else if (hasTreatments) {
+    auditTreat = remaining;
+    auditConsult = 0;
+  } else {
+    auditConsult = remaining;
+    auditTreat = 0;
+  }
+
+  const scaledTreatments = baseTreatments.map((t) => {
+    if (auditTreat <= 0) return { name: t.name, category: t.category, fee: 0 };
+    if (origTreat > 0 && t.fee !== undefined) {
+      return {
+        name: t.name,
+        category: t.category,
+        fee: Math.round((t.fee / origTreat) * auditTreat * 100) / 100
+      };
+    }
+    return { name: t.name, category: t.category };
+  });
+
+  const validPayments = (visit.payments || []).filter(
+    (p: any) => !p.status || p.status === 'Paid' || p.status === 'Completed'
+  );
+  const groupedValid = groupCheckoutPaymentsList(validPayments);
+  const lastPay = groupedValid[groupedValid.length - 1];
+  const uniqueMethods = Array.from(new Set(groupedValid.map((g) => g.method).filter(Boolean)));
+  const primaryMethod = uniqueMethods.length > 0 ? uniqueMethods.join(' + ') : 'Cash';
+  const fallbackDate = visit.visitDate
+    ? new Date(visit.visitDate).toISOString()
+    : (visit.createdAt ? new Date(visit.createdAt).toISOString() : new Date().toISOString());
+  const payDate = lastPay?.date || fallbackDate;
+  const receiptNo = lastPay?.receiptNo || `RCPT-${visit.id.substring(0, 8).toUpperCase()}`;
+
+  let scaledPayments: Array<{ receiptNo: string; date: string; method: string; amount: number; notes?: string }>;
+  if (groupedValid.length > 0) {
+    const rawPaySum = groupedValid.reduce((s, g) => s + g.amount, 0);
+    if (rawPaySum > 0) {
+      let running = 0;
+      scaledPayments = groupedValid.map((g, i) => {
+        const isLast = i === groupedValid.length - 1;
+        const amt = isLast
+          ? Math.max(0, Math.round((effectiveAuditAmount - running) * 100) / 100)
+          : Math.round((g.amount / rawPaySum) * effectiveAuditAmount * 100) / 100;
+        running += amt;
+        return {
+          receiptNo: g.receiptNo,
+          date: g.date,
+          method: g.method,
+          amount: amt
+        };
+      });
+    } else {
+      scaledPayments = [{ receiptNo, date: payDate, method: primaryMethod, amount: effectiveAuditAmount }];
+    }
+  } else {
+    scaledPayments = [{ receiptNo, date: payDate, method: primaryMethod, amount: effectiveAuditAmount }];
+  }
+
+  return {
+    consultationFee: auditConsult,
+    treatmentFee: auditTreat,
+    medicineCost: auditMedCost,
+    medicines: auditMedicines,
+    treatments: scaledTreatments,
+    receiptNo,
+    paymentMethod: primaryMethod,
+    paymentDate: payDate,
+    payments: scaledPayments
+  };
+}
+
 export async function buildReceiptPDFBuffer(
   visitId: string,
   requestedPaymentId?: string,
   receivedBy: string = 'Staff',
-  auditAmount?: number
+  auditAmount?: number,
+  useSavedAuditAmount: boolean = false
 ): Promise<{ pdfBuffer: Buffer; filename: string; visit: any }> {
   const visit = await prisma.visit.findUnique({
     where: { id: visitId },
@@ -574,9 +710,10 @@ export async function buildReceiptPDFBuffer(
     if (doctorStaff) doctorName = doctorStaff.name;
   }
 
-  const effectiveAuditAmount = (auditAmount !== undefined && !isNaN(auditAmount) && auditAmount > 0)
+  const hasExplicitAudit = auditAmount !== undefined && !isNaN(auditAmount) && auditAmount > 0;
+  const effectiveAuditAmount = hasExplicitAudit
     ? auditAmount
-    : (visit.auditAmount && visit.auditAmount > 0 ? visit.auditAmount : undefined);
+    : (useSavedAuditAmount && visit.auditAmount && visit.auditAmount > 0 ? visit.auditAmount : undefined);
   const isAudit = effectiveAuditAmount !== undefined && effectiveAuditAmount > 0;
 
   let consultationFee = visit.consultationFee || 0;
@@ -618,42 +755,29 @@ export async function buildReceiptPDFBuffer(
   }> | undefined;
   let paymentBreakdown: Array<{ receiptNo: string; date: string; method: string; amount: number; notes?: string }> | undefined;
 
+  const laterVisits = await resolveLaterVisitsFor(visit);
+  const rawTreatmentItems = resolveVisitTreatmentItems(visit, laterVisits);
+  const baseTreatments = extractTreatmentBreakdowns(rawTreatmentItems);
+
   if (isAudit) {
-    const validPayments = (visit.payments || []).filter(
-      (p: any) => p.status === 'Paid' || p.status === 'Completed'
-    );
-    const auditPayment = {
-      id: `AUDIT-${visit.id.substring(0, 8)}`,
-      amount: effectiveAuditAmount!,
-      method: validPayments[0]?.method || 'Cash',
-      date: new Date().toISOString(),
-      notes: 'Doctor Workspace Verified Receipt'
-    };
+    const auditComp = buildAuditAdjustedComponents(visit, effectiveAuditAmount!, baseTreatments);
+
+    consultationFee = auditComp.consultationFee;
+    treatmentFee = auditComp.treatmentFee;
+    medicineCost = auditComp.medicineCost;
+    discount = 0;
 
     totalAmount = effectiveAuditAmount!;
     amountPaid = effectiveAuditAmount!;
     cumulativePaid = effectiveAuditAmount!;
     balanceDue = 0;
     isPartial = false;
-    discount = 0;
-    medicineCost = 0;
 
-    const originalTotal = (consultationFee || 0) + (treatmentFee || 0);
-    if (originalTotal > 0 && consultationFee > 0 && treatmentFee > 0) {
-      consultationFee = Math.round((consultationFee / originalTotal) * effectiveAuditAmount!);
-      treatmentFee = effectiveAuditAmount! - consultationFee;
-    } else if (treatmentFee > 0) {
-      treatmentFee = effectiveAuditAmount!;
-      consultationFee = 0;
-    } else {
-      consultationFee = effectiveAuditAmount!;
-      treatmentFee = 0;
-    }
-
-    receiptNo = `RCPT-${auditPayment.id.substring(0, 8).toUpperCase()}`;
-    paymentMethod = auditPayment.method;
-    paymentDate = auditPayment.date;
-    paymentNotes = auditPayment.notes;
+    receiptNo = auditComp.receiptNo;
+    paymentMethod = auditComp.paymentMethod;
+    paymentDate = auditComp.paymentDate;
+    paymentNotes = undefined;
+    paymentBreakdown = auditComp.payments;
   } else {
     const financials = await resolveCheckoutFinancialsForVisit(visit);
     if (financials.groupedPayments.length === 0) {
@@ -712,7 +836,9 @@ export async function buildReceiptPDFBuffer(
   }
 
   const branding = getClinicBranding();
-  const rawTreatmentItems = resolveVisitTreatmentItems(visit);
+  const auditAdjustedTreatments = isAudit
+    ? buildAuditAdjustedComponents(visit, effectiveAuditAmount!, baseTreatments).treatments
+    : baseTreatments;
 
   const headDoctor = await resolveHeadDoctorDetails();
   const receiptData = {
@@ -752,7 +878,7 @@ export async function buildReceiptPDFBuffer(
     receivedBy,
     doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
     headDoctor,
-    treatments: isAudit ? undefined : extractTreatmentBreakdowns(rawTreatmentItems),
+    treatments: auditAdjustedTreatments,
     isAudit,
   };
 
@@ -762,7 +888,11 @@ export async function buildReceiptPDFBuffer(
   return { pdfBuffer, filename, visit };
 }
 
-export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffer: Buffer; filename: string; visit: any }> {
+export async function buildInvoicePDFBuffer(
+  visitId: string,
+  auditAmount?: number,
+  useSavedAuditAmount: boolean = false
+): Promise<{ pdfBuffer: Buffer; filename: string; visit: any }> {
   const visit = await prisma.visit.findUnique({
     where: { id: visitId },
     include: {
@@ -829,69 +959,108 @@ export async function buildInvoicePDFBuffer(visitId: string): Promise<{ pdfBuffe
     if (doctorStaff) doctorName = doctorStaff.name;
   }
 
-  const medicines = (visit.dispensing?.items || [])
-    .map((item: any) => {
-      const qty = item.dispensedQuantity ?? item.prescribedQuantity ?? 0;
-      const unitPrice = item.medicine?.unitPrice || 0;
-      const total = qty * unitPrice;
-      return {
-        name: item.medicine?.name || 'Medicine',
-        quantity: qty,
-        unitPrice,
-        total
-      };
-    })
-    .filter((m: any) => m.quantity > 0);
+  const hasExplicitAudit = auditAmount !== undefined && !isNaN(auditAmount) && auditAmount > 0;
+  const effectiveAuditAmount = hasExplicitAudit
+    ? auditAmount
+    : (useSavedAuditAmount && visit.auditAmount && visit.auditAmount > 0 ? visit.auditAmount : undefined);
+  const isAuditInvoice = effectiveAuditAmount !== undefined && effectiveAuditAmount > 0;
 
-  const financials = await resolveCheckoutFinancialsForVisit(visit);
-  const rawTreatmentItems = resolveVisitTreatmentItems(visit);
-  const treatments = extractTreatmentBreakdowns(rawTreatmentItems);
-
-  const payments = financials.combinedPaymentHistory;
-
-  const status = deriveInvoicePaymentLabel(
-    financials.combinedBalanceDue,
-    financials.totalPaidOverall,
-    financials.grandTotal
-  );
+  const laterVisits = await resolveLaterVisitsFor(visit);
+  const rawTreatmentItems = resolveVisitTreatmentItems(visit, laterVisits);
+  const baseTreatments = extractTreatmentBreakdowns(rawTreatmentItems);
   const invoiceNumber = `INV-${visit.id.substring(0, 8).toUpperCase()}`;
-
   const [branding, headDoctor] = [getClinicBranding(), await resolveHeadDoctorDetails()];
 
-  const pdfBuffer = await generateInvoicePDF({
-    clinicName: branding.name,
-    clinicAddress: branding.address,
-    clinicPhone: branding.phone,
-    invoiceNumber,
-    visitDate: visit.createdAt ? new Date(visit.createdAt).toISOString() : new Date().toISOString(),
-    patientName: visit.patient.name,
-    patientAge: visit.patient?.age ?? undefined,
-    patientGender: visit.patient?.gender || undefined,
-    patientPhone: visit.patient.phone,
-    doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
-    headDoctor,
-    consultationFee: financials.consultationFee,
-    treatmentFee: financials.treatmentFee,
-    medicineCost: financials.medicineCost,
-    discount: financials.discount > 0 ? financials.discount : undefined,
-    discountReason: visit.discountReason || undefined,
-    previousBilledAmount: financials.previousBilledTotal > 0 ? financials.previousBilledTotal : undefined,
-    earlierPaidAmount: financials.earlierPaidTotal > 0 ? financials.earlierPaidTotal : undefined,
-    paidThisVisitAmount: financials.previousBilledTotal > 0 ? financials.totalPaidInCheckout : undefined,
-    previousPendingAmount: financials.previousPendingAmount > 0 ? financials.previousPendingAmount : undefined,
-    previousPendingDetails: financials.previousPendingDetails.length > 0 ? financials.previousPendingDetails : undefined,
-    subtotal: financials.combinedGrossTotal,
-    roundOff: financials.roundOff !== 0 ? financials.roundOff : undefined,
-    totalAmount: financials.grandTotal,
-    amountPaid: financials.totalPaidOverall,
-    amountDue: financials.combinedBalanceDue,
-    status,
-    treatments,
-    medicines,
-    payments
-  });
+  let pdfBuffer: Buffer;
 
-  const filename = `invoice_${invoiceNumber}.pdf`;
+  if (isAuditInvoice) {
+    const auditComp = buildAuditAdjustedComponents(visit, effectiveAuditAmount!, baseTreatments);
+    const vDateIso = visit.visitDate
+      ? new Date(visit.visitDate).toISOString()
+      : (visit.createdAt ? new Date(visit.createdAt).toISOString() : new Date().toISOString());
+
+    pdfBuffer = await generateInvoicePDF({
+      clinicName: branding.name,
+      clinicAddress: branding.address,
+      clinicPhone: branding.phone,
+      invoiceNumber,
+      visitDate: vDateIso,
+      patientName: visit.patient.name,
+      patientAge: visit.patient?.age ?? undefined,
+      patientGender: visit.patient?.gender || undefined,
+      patientPhone: visit.patient.phone,
+      doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
+      headDoctor,
+      consultationFee: auditComp.consultationFee,
+      treatmentFee: auditComp.treatmentFee,
+      medicineCost: auditComp.medicineCost,
+      totalAmount: effectiveAuditAmount!,
+      amountPaid: effectiveAuditAmount!,
+      amountDue: 0,
+      status: 'Fully Paid',
+      treatments: auditComp.treatments,
+      medicines: auditComp.medicines,
+      payments: auditComp.payments
+    });
+  } else {
+    const medicines = (visit.dispensing?.items || [])
+      .map((item: any) => {
+        const qty = item.dispensedQuantity ?? item.prescribedQuantity ?? 0;
+        const unitPrice = item.medicine?.unitPrice || 0;
+        const total = qty * unitPrice;
+        return {
+          name: item.medicine?.name || 'Medicine',
+          quantity: qty,
+          unitPrice,
+          total
+        };
+      })
+      .filter((m: any) => m.quantity > 0);
+
+    const financials = await resolveCheckoutFinancialsForVisit(visit);
+    const payments = financials.combinedPaymentHistory;
+
+    const status = deriveInvoicePaymentLabel(
+      financials.combinedBalanceDue,
+      financials.totalPaidOverall,
+      financials.grandTotal
+    );
+
+    pdfBuffer = await generateInvoicePDF({
+      clinicName: branding.name,
+      clinicAddress: branding.address,
+      clinicPhone: branding.phone,
+      invoiceNumber,
+      visitDate: visit.createdAt ? new Date(visit.createdAt).toISOString() : new Date().toISOString(),
+      patientName: visit.patient.name,
+      patientAge: visit.patient?.age ?? undefined,
+      patientGender: visit.patient?.gender || undefined,
+      patientPhone: visit.patient.phone,
+      doctorName: doctorName !== 'Doctor' ? doctorName : 'Dr. N MOHAMED RAFI B D S',
+      headDoctor,
+      consultationFee: financials.consultationFee,
+      treatmentFee: financials.treatmentFee,
+      medicineCost: financials.medicineCost,
+      discount: financials.discount > 0 ? financials.discount : undefined,
+      discountReason: visit.discountReason || undefined,
+      previousBilledAmount: financials.previousBilledTotal > 0 ? financials.previousBilledTotal : undefined,
+      earlierPaidAmount: financials.earlierPaidTotal > 0 ? financials.earlierPaidTotal : undefined,
+      paidThisVisitAmount: financials.previousBilledTotal > 0 ? financials.totalPaidInCheckout : undefined,
+      previousPendingAmount: financials.previousPendingAmount > 0 ? financials.previousPendingAmount : undefined,
+      previousPendingDetails: financials.previousPendingDetails.length > 0 ? financials.previousPendingDetails : undefined,
+      subtotal: financials.combinedGrossTotal,
+      roundOff: financials.roundOff !== 0 ? financials.roundOff : undefined,
+      totalAmount: financials.grandTotal,
+      amountPaid: financials.totalPaidOverall,
+      amountDue: financials.combinedBalanceDue,
+      status,
+      treatments: baseTreatments,
+      medicines,
+      payments
+    });
+  }
+
+  const filename = isAuditInvoice ? `invoice_audit_${effectiveAuditAmount}_${invoiceNumber}.pdf` : `invoice_${invoiceNumber}.pdf`;
   return { pdfBuffer, filename, visit };
 }
 
@@ -918,10 +1087,18 @@ export const getReceiptPDF = async (req: Request, res: Response) => {
     const visitId = req.params.visitId as string;
     const requestedPaymentId = (req.query.paymentId as string) || undefined;
     const auditAmountRaw = req.query.auditAmount as string;
+    const useSavedAuditAmount = req.query.audit === '1';
     const auditAmount = auditAmountRaw ? parseFloat(auditAmountRaw) : undefined;
     const receivedBy = req.user?.username || 'Staff';
 
-    const { pdfBuffer, filename, visit } = await buildReceiptPDFBuffer(visitId, requestedPaymentId, receivedBy, auditAmount);
+    if ((useSavedAuditAmount || (auditAmount !== undefined && !isNaN(auditAmount) && auditAmount > 0))) {
+      const userRole = req.user?.role;
+      if (!['Head Doctor', 'Duty Doctor', 'Admin'].includes(userRole || '')) {
+        return res.status(403).json({ error: 'Access denied: Audit receipt overrides are restricted to doctors.' });
+      }
+    }
+
+    const { pdfBuffer, filename, visit } = await buildReceiptPDFBuffer(visitId, requestedPaymentId, receivedBy, auditAmount, useSavedAuditAmount);
 
     // RBAC: Doctor-owned visits are only accessible by Head Doctor or Duty Doctor
     if (visit?.paymentOwner === 'DOCTOR') {
@@ -943,7 +1120,18 @@ export const getReceiptPDF = async (req: Request, res: Response) => {
 export const getInvoicePDF = async (req: Request, res: Response) => {
   try {
     const visitId = req.params.visitId as string;
-    const { pdfBuffer, filename, visit } = await buildInvoicePDFBuffer(visitId);
+    const auditAmountRaw = req.query.auditAmount as string;
+    const useSavedAuditAmount = req.query.audit === '1';
+    const auditAmount = auditAmountRaw ? parseFloat(auditAmountRaw) : undefined;
+
+    if ((useSavedAuditAmount || (auditAmount !== undefined && !isNaN(auditAmount) && auditAmount > 0))) {
+      const userRole = req.user?.role;
+      if (!['Head Doctor', 'Duty Doctor', 'Admin'].includes(userRole || '')) {
+        return res.status(403).json({ error: 'Access denied: Audit invoice overrides are restricted to doctors.' });
+      }
+    }
+
+    const { pdfBuffer, filename, visit } = await buildInvoicePDFBuffer(visitId, auditAmount, useSavedAuditAmount);
 
     // RBAC: Doctor-owned visits are only accessible by Head Doctor or Duty Doctor
     if (visit?.paymentOwner === 'DOCTOR') {

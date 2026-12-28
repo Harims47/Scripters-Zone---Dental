@@ -17,6 +17,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { PartialPaymentAlertsPage } from './pages/PartialPaymentAlertsPage';
 import { HistoricalMigrationPage } from './pages/HistoricalMigrationPage';
 import { ReimbursementPage } from './pages/ReimbursementPage';
+import { AuditTrailPage } from './pages/AuditTrailPage';
 import { LabPage } from './pages/LabPage';
 import { SystemMonitorPage } from './pages/SystemMonitorPage';
 import { ClinicProvider } from './context/ClinicContext';
@@ -65,6 +66,7 @@ function App() {
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="billing" element={<BillingPage />} />
             <Route path="reimbursement" element={<ReimbursementPage />} />
+            <Route path="audit-trail" element={<AuditTrailPage />} />
             <Route path="lab" element={<LabPage />} />
             <Route path="staff" element={<StaffPage />} />
             <Route path="settings" element={<SettingsPage />} />

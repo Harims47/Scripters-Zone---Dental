@@ -892,7 +892,7 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
       items?: ReceiptTreatmentItem[],
       includeNotes: boolean = true
     ) => {
-      if (items && items.length > 0 && !data.isAudit) {
+      if (items && items.length > 0) {
         let renderedSum = 0;
         items.forEach((t) => {
           const breakdownSum = t.breakdown ? t.breakdown.reduce((acc, s) => acc + (s.amount || 0), 0) : 0;
@@ -1732,6 +1732,204 @@ export const generatePurchaseOrderPDF = (data: PurchaseOrderData): Promise<Buffe
       doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.textDark).text('Notes & Delivery Instructions:', margin, currentY);
       doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted).text(data.notes, margin, currentY + 14, { width: doc.page.width - margin * 2 });
       currentY += 36;
+    }
+
+    finalizeDocumentWithFooters(doc, branding, { margin });
+
+    doc.end();
+  });
+};
+
+// ══════════════════════════════════════════════════════════════════════════
+// 6. CONSOLIDATED PATIENT AUDIT STATEMENT PDF GENERATOR
+// ══════════════════════════════════════════════════════════════════════════
+export interface PatientAuditVisitRow {
+  visitNumber: number;
+  visitDate: string;
+  doctorName: string;
+  description: string;
+  paymentMethod: string;
+  amount: number;
+}
+
+export interface PatientAuditSummaryPDFData {
+  clinicName?: string;
+  clinicAddress?: string;
+  clinicPhone?: string;
+  statementNumber: string;
+  statementDate: string;
+  patientName: string;
+  patientAge?: number | string;
+  patientGender?: string;
+  patientPhone?: string;
+  registeredDate?: string;
+  headDoctor?: HeadDoctorInput | null;
+  totalVisits: number;
+  overallAuditTotal: number;
+  visits: PatientAuditVisitRow[];
+}
+
+export const generatePatientAuditPDF = (data: PatientAuditSummaryPDFData): Promise<Buffer> => {
+  return new Promise((resolve, reject) => {
+    const doc = initPDFDocument({ size: 'A4', margin: 0 });
+    const buffers: Buffer[] = [];
+
+    doc.on('data', buffers.push.bind(buffers));
+    doc.on('end', () => resolve(Buffer.concat(buffers)));
+    doc.on('error', reject);
+
+    const branding = getClinicBranding({
+      name: data.clinicName,
+      address: data.clinicAddress,
+      phone: data.clinicPhone
+    });
+
+    const margin = 32;
+    let currentY = renderClinicHeader(doc, branding, { margin, y: 12, fontSize: 11 });
+
+    currentY = renderDocumentTitle(
+      doc,
+      'CONSOLIDATED AUDIT STATEMENT',
+      undefined,
+      { text: 'FULLY PAID', color: PDF_THEME.colors.statusPaid, bg: PDF_THEME.colors.statusPaidBg },
+      currentY,
+      margin,
+      15.5
+    );
+    currentY += 6;
+
+    const patientItems = [
+      { label: 'Patient Name :', value: data.patientName },
+      { label: 'Age :', value: data.patientAge ? `${data.patientAge} Yrs` : '—' },
+      { label: 'Gender :', value: data.patientGender || '—' },
+      { label: 'Phone No :', value: data.patientPhone || '—' }
+    ];
+
+    const metaItems = [
+      { label: 'Statement No :', value: data.statementNumber },
+      { label: 'Statement Date :', value: formatHumanDate(data.statementDate) },
+      { label: 'Total Visits :', value: String(data.totalVisits) },
+      { label: 'Payment Status :', value: 'Fully Paid' }
+    ];
+
+    currentY = renderUnifiedInfoCard(doc, {
+      leftItems: patientItems,
+      rightItems: metaItems,
+      y: currentY,
+      margin,
+      fontSize: 10,
+      lineHeight: 16.5
+    });
+    currentY += 14;
+
+    currentY = renderSectionHeader(doc, 'VISIT-WISE CLINICAL & BILLING SUMMARY', currentY, margin);
+    currentY += 4;
+
+    const tableWidth = doc.page.width - margin * 2;
+    const colW = {
+      num: 28,
+      date: 68,
+      doctor: 105,
+      desc: tableWidth - 28 - 68 - 105 - 65 - 82,
+      mode: 65,
+      amount: 82
+    };
+
+    const drawTableHeader = (atY: number) => {
+      doc.fillColor(PDF_THEME.colors.headerBg).rect(margin, atY, tableWidth, 24).fill();
+      doc.rect(margin, atY, tableWidth, 24).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
+      doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.primaryNavy);
+      doc.text('#', margin + 6, atY + 7, { width: colW.num });
+      doc.text('DATE', margin + colW.num + 4, atY + 7, { width: colW.date });
+      doc.text('DOCTOR', margin + colW.num + colW.date + 4, atY + 7, { width: colW.doctor - 6 });
+      doc.text('PROCEDURES & SERVICES', margin + colW.num + colW.date + colW.doctor + 4, atY + 7, { width: colW.desc - 8 });
+      doc.text('MODE', margin + colW.num + colW.date + colW.doctor + colW.desc + 4, atY + 7, { width: colW.mode, align: 'center' });
+      doc.text('AMOUNT (₹)', margin + tableWidth - colW.amount - 8, atY + 7, { width: colW.amount, align: 'right' });
+    };
+
+    drawTableHeader(currentY);
+    currentY += 24;
+
+    const footerLimit = doc.page.height - 65;
+
+    data.visits.forEach((v, idx) => {
+      const descW = colW.desc - 10;
+      const docW = colW.doctor - 8;
+      const cleanedDoc = cleanDoctorName(v.doctorName || 'Doctor');
+      doc.font(PDF_THEME.fonts.bold).fontSize(8.5);
+      const descH = doc.heightOfString(v.description || 'Consultation', { width: descW });
+      doc.font(PDF_THEME.fonts.regular).fontSize(8);
+      const docH = doc.heightOfString(cleanedDoc, { width: docW });
+      const rowH = Math.max(24, Math.ceil(Math.max(descH, docH) + 12));
+
+      if (currentY + rowH > footerLimit) {
+        doc.addPage();
+        currentY = margin + 16;
+        drawTableHeader(currentY);
+        currentY += 24;
+      }
+
+      doc.fillColor(idx % 2 === 0 ? PDF_THEME.colors.bgWhite : PDF_THEME.colors.bgLight)
+        .rect(margin, currentY, tableWidth, rowH)
+        .fill();
+
+      doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textMuted)
+        .text(String(v.visitNumber), margin + 6, currentY + 6, { width: colW.num });
+      doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
+        .text(formatHumanDate(v.visitDate), margin + colW.num + 4, currentY + 6, { width: colW.date });
+      doc.font(PDF_THEME.fonts.regular).fontSize(8).fillColor('#334155')
+        .text(cleanedDoc, margin + colW.num + colW.date + 4, currentY + 6, { width: docW });
+      doc.font(PDF_THEME.fonts.bold).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
+        .text(v.description || 'Consultation', margin + colW.num + colW.date + colW.doctor + 4, currentY + 6, { width: descW });
+      doc.font(PDF_THEME.fonts.regular).fontSize(8.5).fillColor(PDF_THEME.colors.textDark)
+        .text(v.paymentMethod || 'Cash', margin + colW.num + colW.date + colW.doctor + colW.desc + 4, currentY + 6, { width: colW.mode, align: 'center' });
+      doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.textDark)
+        .text(formatCurrency(v.amount).replace('₹', ''), margin + tableWidth - colW.amount - 8, currentY + 6, { width: colW.amount, align: 'right' });
+
+      doc.moveTo(margin, currentY + rowH).lineTo(margin + tableWidth, currentY + rowH)
+        .lineWidth(0.4).strokeColor(PDF_THEME.colors.borderLight).stroke();
+      currentY += rowH;
+    });
+
+    if (currentY + 185 > doc.page.height - 45) {
+      doc.addPage();
+      currentY = margin + 16;
+    }
+
+    currentY += 12;
+    currentY = renderFinancialSummary(
+      doc,
+      {
+        items: [],
+        totalLabel: 'OVERALL AUDIT TOTAL',
+        totalAmount: data.overallAuditTotal,
+        amountPaid: data.overallAuditTotal,
+        amountDue: 0,
+        status: 'Fully Paid'
+      },
+      currentY,
+      margin
+    );
+    currentY += 14;
+
+    const sigEndY = renderSignatureBlock(
+      doc,
+      getHeadDoctorSignatory(branding, data.headDoctor),
+      currentY,
+      margin
+    );
+
+    const sealW = 190;
+    const sealX = doc.page.width - margin - sealW;
+    const sealY = sigEndY + 8;
+    if (sealY + 52 <= doc.page.height - 44) {
+      doc.save();
+      doc.dash(4, { space: 3 });
+      doc.rect(sealX, sealY, sealW, 50).lineWidth(0.8).strokeColor(PDF_THEME.colors.border).stroke();
+      doc.undash();
+      doc.restore();
+      doc.font(PDF_THEME.fonts.bold).fontSize(8).fillColor(PDF_THEME.colors.textLight)
+        .text('CLINIC SEAL', sealX, sealY + 20, { width: sealW, align: 'center' });
     }
 
     finalizeDocumentWithFooters(doc, branding, { margin });

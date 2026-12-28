@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Calendar, Clock, 
   Package, Stethoscope, Settings, Receipt,
   LogOut, Menu, BarChart3, FileText,
-  FlaskConical
+  FlaskConical, ShieldCheck
 } from "lucide-react"
 import { cn } from "../../lib/utils"
 import { t } from "../../lib/i18n"
@@ -29,6 +29,7 @@ const navItems: NavItem[] = [
   { title: "Queue", href: "/queue", icon: Clock },
   { title: "Billing", href: "/billing", icon: Receipt },
   { title: "Reimbursement", href: "/reimbursement", icon: FileText },
+  { title: "Audit Trail", href: "/audit-trail", icon: ShieldCheck },
   { title: "Inventory", href: "/inventory", icon: Package },
   { title: "Lab", href: "/lab", icon: FlaskConical },
   { title: "Staff", href: "/staff", icon: Stethoscope },
