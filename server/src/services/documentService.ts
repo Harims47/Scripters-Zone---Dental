@@ -434,13 +434,14 @@ currentY += 4;
 const tableTop = currentY;
 const tableWidth = doc.page.width - margin * 2;
 
-// Simple 5-column layout (no DOSAGE or QTY; bilingual headers; Tamil food timing on next line; numeric days only)
+// 6-column layout with bilingual headers and QTY after DAYS
 const colW = {
-  num: 26,
-  medicine: tableWidth - 26 - 124 - 130 - 66,
-  schedule: 124,
-  food: 130,
-  duration: 66
+  num: 24,
+  medicine: tableWidth - 24 - 112 - 114 - 56 - 52,
+  schedule: 112,
+  food: 114,
+  duration: 56,
+  qty: 52
 };
 
 const drawRxTableHeader = (atY: number) => {
@@ -448,30 +449,36 @@ const drawRxTableHeader = (atY: number) => {
   doc.rect(margin, atY, tableWidth, 40).lineWidth(0.6).strokeColor(PDF_THEME.colors.border).stroke();
 
   doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.primaryNavy);
-  doc.text('#', margin + 8, atY + 14, { width: colW.num });
+  doc.text('#', margin + 7, atY + 14, { width: colW.num });
 
-  const medHdrX = margin + colW.num + 6;
-  doc.text('MEDICINE NAME', medHdrX, atY + 6, { width: colW.medicine - 8 });
+  const medHdrX = margin + colW.num + 5;
+  doc.text('MEDICINE NAME', medHdrX, atY + 6, { width: colW.medicine - 6 });
   doc.font(PDF_THEME.fonts.tamilBold).fontSize(8).fillColor('#334155')
-    .text('(மருந்து)', medHdrX, atY + 21, { width: colW.medicine - 8 });
+    .text('(மருந்து)', medHdrX, atY + 21, { width: colW.medicine - 6 });
 
   const schedHdrX = margin + colW.num + colW.medicine + 2;
-  doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.primaryNavy)
+  doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.primaryNavy)
     .text('MOR - AFT - NGT', schedHdrX, atY + 6, { width: colW.schedule - 4, align: 'center' });
-  doc.font(PDF_THEME.fonts.tamilBold).fontSize(8).fillColor('#334155')
+  doc.font(PDF_THEME.fonts.tamilBold).fontSize(7.5).fillColor('#334155')
     .text('(காலை - மதியம் - இரவு)', schedHdrX, atY + 21, { width: colW.schedule - 4, align: 'center' });
 
   const foodHdrX = margin + colW.num + colW.medicine + colW.schedule + 2;
-  doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.primaryNavy)
+  doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.primaryNavy)
     .text('FOOD TIMING', foodHdrX, atY + 6, { width: colW.food - 4, align: 'center' });
   doc.font(PDF_THEME.fonts.tamilBold).fontSize(8).fillColor('#334155')
     .text('(உணவு நேரம்)', foodHdrX, atY + 21, { width: colW.food - 4, align: 'center' });
 
   const durHdrX = margin + colW.num + colW.medicine + colW.schedule + colW.food + 2;
-  doc.font(PDF_THEME.fonts.bold).fontSize(9.5).fillColor(PDF_THEME.colors.primaryNavy)
+  doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.primaryNavy)
     .text('DAYS', durHdrX, atY + 6, { width: colW.duration - 4, align: 'center' });
   doc.font(PDF_THEME.fonts.tamilBold).fontSize(8).fillColor('#334155')
     .text('(நாட்கள்)', durHdrX, atY + 21, { width: colW.duration - 4, align: 'center' });
+
+  const qtyHdrX = margin + colW.num + colW.medicine + colW.schedule + colW.food + colW.duration + 2;
+  doc.font(PDF_THEME.fonts.bold).fontSize(9).fillColor(PDF_THEME.colors.primaryNavy)
+    .text('QTY', qtyHdrX, atY + 6, { width: colW.qty - 4, align: 'center' });
+  doc.font(PDF_THEME.fonts.tamilBold).fontSize(8).fillColor('#334155')
+    .text('(அளவு)', qtyHdrX, atY + 21, { width: colW.qty - 4, align: 'center' });
 };
 
 drawRxTableHeader(tableTop);
@@ -492,9 +499,12 @@ if (!data.items || data.items.length === 0) {
     const isNoDurationItem = Boolean(typeSource && NO_DURATION_AND_MEAL_FORM_REGEX.test(typeSource));
     const durMatch = (item.duration || '').match(/\d+/);
     const daysValue = isNoDurationItem ? '-' : (durMatch ? durMatch[0] : (item.duration || '-'));
+    const qtyValue = item.quantity !== undefined && item.quantity !== null && Number(item.quantity) > 0
+      ? String(item.quantity)
+      : '-';
 
     doc.font(PDF_THEME.fonts.bold).fontSize(10.5);
-    const medH = doc.heightOfString(item.medicineName || '', { width: colW.medicine - 10 });
+    const medH = doc.heightOfString(item.medicineName || '', { width: colW.medicine - 8 });
     doc.font(PDF_THEME.fonts.bold).fontSize(12);
     const schedTextH = doc.heightOfString(schedule, { width: colW.schedule - 6 });
     const schedH = doseSubLabel ? schedTextH + 11 : schedTextH;
@@ -518,13 +528,13 @@ if (!data.items || data.items.length === 0) {
 
     // 1. Row Index
     doc.font(PDF_THEME.fonts.regular).fontSize(10).fillColor(PDF_THEME.colors.textMuted)
-      .text(String(idx + 1), margin + 8, rowY + 11, { width: colW.num });
+      .text(String(idx + 1), margin + 7, rowY + 11, { width: colW.num });
 
     // 2. Medicine Name
-    const medX = margin + colW.num + 6;
+    const medX = margin + colW.num + 5;
     const medTopY = medH > 18 ? rowY + 6 : rowY + 11;
     doc.font(PDF_THEME.fonts.bold).fontSize(10.5).fillColor(PDF_THEME.colors.textDark)
-      .text(item.medicineName, medX, medTopY, { width: colW.medicine - 10 });
+      .text(item.medicineName, medX, medTopY, { width: colW.medicine - 8 });
 
     // 3. Simple M-A-N Schedule (e.g. "1 - 0 - 1" + non-pill dose sub-label like "(5 ml)", "(2 Drops)", "(Injection)")
     const schedX = margin + colW.num + colW.medicine + 2;
@@ -563,6 +573,11 @@ if (!data.items || data.items.length === 0) {
     const durX = margin + colW.num + colW.medicine + colW.schedule + colW.food + 2;
     doc.font(PDF_THEME.fonts.bold).fontSize(10.5).fillColor(PDF_THEME.colors.textDark)
       .text(daysValue, durX, rowY + 11, { width: colW.duration - 4, align: 'center' });
+
+    // 6. Prescribed Quantity
+    const qtyX = margin + colW.num + colW.medicine + colW.schedule + colW.food + colW.duration + 2;
+    doc.font(PDF_THEME.fonts.bold).fontSize(10.5).fillColor(PDF_THEME.colors.textDark)
+      .text(qtyValue, qtyX, rowY + 11, { width: colW.qty - 4, align: 'center' });
 
     rowY += rowH;
   });
