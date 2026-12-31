@@ -259,20 +259,7 @@ async function boot() {
     await runFirstAdminBootstrap();
   }
 
-  // Ensure database schema synchronization (columns, new tables) before accepting traffic or starting queue
-  try {
-    await syncDatabaseSchema();
-  } catch (err: any) {
-    console.warn('[Startup Schema Sync] Non-blocking schema sync notice:', err.message);
-  }
-
-  try {
-    const { ensureClinicConfigLoaded } = await import('./config/clinicConfig');
-    await ensureClinicConfigLoaded();
-  } catch (err: any) {
-    console.warn('[ClinicConfig] Startup load notice:', err?.message || err);
-  }
-
+  // Initialize uploads directory synchronously/fast without delaying HTTP bind
   try {
     const activeUploadsDir = getUploadsRootDir();
     console.log(`[FileStorage] Active uploads directory: ${activeUploadsDir}`);
@@ -287,27 +274,44 @@ async function boot() {
     console.warn('[FileStorage] Startup uploads init notice:', err?.message || err);
   }
 
+  // Start HTTP server immediately so cloud host health checks on '/' succeed without waiting on sequential DB sync queries
   const server = app.listen(port, '0.0.0.0', () => {
     console.log(`Server is running on port ${port}`);
-    QueueRunner.start().catch((err) => {
-      console.error('Failed to start communication QueueRunner:', err.message);
-    });
-    HistoricalBatchService.recoverStaleMigrationJobs().catch((err) => {
-      console.error('Failed to recover stale historical migration jobs:', err.message);
-    });
-    pruneOldSystemErrors(true).catch(() => {});
 
-    // Ensure master catalogs (19 categories, 17 medicines, 33 treatments) are synced if database is unseeded
-    import('./services/catalogSyncService').then(({ syncMasterCatalogs }) => {
-      prisma.medicine.count().then(async (count) => {
-        if (count === 0) {
-          console.log('[AutoSync] Medicine catalog is empty (0 records). Auto-populating master catalogs...');
-          await syncMasterCatalogs();
-        }
-      }).catch((err) => {
-        console.warn('[AutoSync] Notice: could not check catalog count:', err.message);
+    (async () => {
+      try {
+        await syncDatabaseSchema();
+      } catch (err: any) {
+        console.warn('[Startup Schema Sync] Non-blocking schema sync notice:', err.message);
+      }
+
+      try {
+        const { ensureClinicConfigLoaded } = await import('./config/clinicConfig');
+        await ensureClinicConfigLoaded();
+      } catch (err: any) {
+        console.warn('[ClinicConfig] Startup load notice:', err?.message || err);
+      }
+
+      QueueRunner.start().catch((err) => {
+        console.error('Failed to start communication QueueRunner:', err.message);
       });
-    }).catch(() => {});
+      HistoricalBatchService.recoverStaleMigrationJobs().catch((err) => {
+        console.error('Failed to recover stale historical migration jobs:', err.message);
+      });
+      pruneOldSystemErrors(true).catch(() => {});
+
+      // Ensure master catalogs (19 categories, 17 medicines, 33 treatments) are synced if database is unseeded
+      import('./services/catalogSyncService').then(({ syncMasterCatalogs }) => {
+        prisma.medicine.count().then(async (count) => {
+          if (count === 0) {
+            console.log('[AutoSync] Medicine catalog is empty (0 records). Auto-populating master catalogs...');
+            await syncMasterCatalogs();
+          }
+        }).catch((err) => {
+          console.warn('[AutoSync] Notice: could not check catalog count:', err.message);
+        });
+      }).catch(() => {});
+    })();
   });
 
   // Graceful Shutdown Mechanism
