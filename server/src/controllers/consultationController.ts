@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { getPatientPreviousPendingBalance, hasPaymentCollectedDuringVisit } from '../utils/paymentStatusHelper';
 import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
 
 export const getConsultationByVisitId = async (req: Request, res: Response, next: NextFunction) => {
@@ -243,8 +244,21 @@ export const completeConsultation = async (req: Request, res: Response, next: Ne
       const finalAmountDue = Math.max(0, Math.round((visit.consultationFee || 0) + (visit.treatmentFee || 0) + medCost - discount));
       const hasPendingPrescription = (visit.prescription?.items?.length ?? 0) > 0 && !visit.dispensing;
       const totalPaid = (visit.payments || []).reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
-      const isAutoCompleted = !hasPendingPrescription && (totalPaid >= finalAmountDue || paymentOwner === 'DOCTOR');
-      const nextVisitStatus = isAutoCompleted ? 'COMPLETED' : 'READY_FOR_RECEPTION';
+      const hasOwnBalanceDue = finalAmountDue > totalPaid;
+      let hasUncollectedPreviousBalance = false;
+      if (paymentOwner !== 'DOCTOR' && !hasOwnBalanceDue && !hasPendingPrescription) {
+        const [previousPendingBalance, paidDuringVisit] = await Promise.all([
+          getPatientPreviousPendingBalance(tx, visit.patientId, visit.id),
+          hasPaymentCollectedDuringVisit(tx, visit.id),
+        ]);
+        hasUncollectedPreviousBalance = previousPendingBalance > 0 && !paidDuringVisit;
+      }
+      const isAutoCompleted = !hasPendingPrescription && (paymentOwner === 'DOCTOR' || (!hasOwnBalanceDue && !hasUncollectedPreviousBalance));
+      const nextVisitStatus = isAutoCompleted
+        ? 'COMPLETED'
+        : hasUncollectedPreviousBalance
+          ? 'READY_FOR_PAYMENT'
+          : 'READY_FOR_RECEPTION';
       const nextQueueStatus = isAutoCompleted ? 'Completed' : 'Ready at Reception';
 
       // 4. Transition Visit atomically with paymentOwner, medicineCost, and amountDue

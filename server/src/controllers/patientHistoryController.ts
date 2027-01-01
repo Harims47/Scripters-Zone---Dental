@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { deriveVisitPaymentLabel } from '../utils/paymentStatusHelper';
+import { extractAltPhoneFromNotes } from '../utils/paymentNotesHelper';
 
 export const getPatientHistory = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -130,11 +131,20 @@ export const getPatientHistory = async (req: Request, res: Response, next: NextF
       };
     });
 
+    const fallbackAltPhone =
+      visits
+        .flatMap((v) => v.payments || [])
+        .slice()
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .map((p) => extractAltPhoneFromNotes(p.notes))
+        .find(Boolean) || null;
+
     return res.json({
       patient: {
         id: patient.id,
         name: patient.name,
         phone: patient.phone,
+        alternatePhone: patient.alternatePhone?.trim() || fallbackAltPhone,
         age: patient.age,
         gender: patient.gender,
         status: patient.status,

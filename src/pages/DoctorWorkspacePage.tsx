@@ -99,7 +99,7 @@ function PrescriptionDropArea({ children }: { children: React.ReactNode }) {
   )
 }
 
-const DURATION_OPTIONS = ['1 day', '2 days', '3 days', '5 days', '7 days', '10 days', '14 days', '21 days', '30 days']
+const DURATION_OPTIONS = ['1 day', '2 days', '3 days', '5 days', '7 days', '10 days', '14 days', '15 days', '20 days', '21 days', '30 days']
 const INSTRUCTION_OPTIONS = [
   'Before Breakfast',
   'After Breakfast',
@@ -110,8 +110,9 @@ const INSTRUCTION_OPTIONS = [
 ]
 // Forms that show '-' for Duration and hide meal-timing pills (Instructions optional text only).
 // All other dosage forms (Tablet, Capsule, Syrup, Liquid, Mouthwash, etc.) show Duration and Meal Instructions.
-const ORAL_PILL_FORM_REGEX = /\b(tablet|tablets|tab|capsule|capsules|cap|sachet)\b/i
 const NO_DURATION_AND_MEAL_FORM_REGEX = /\b(gel|ointment|cream|paste|injection|inj|tube|strip|box|other|toothbrush|tooth\s*brush|brush|toothpaste|floss)\b/i
+// Liquids/bottles and non-duration items dispense as 1 unit; oral tablets/capsules/custom pill forms multiply by days × doses/day.
+const NON_MULTIPLIED_QTY_FORM_REGEX = /\b(gel|ointment|cream|paste|injection|inj|tube|strip|box|other|toothbrush|tooth\s*brush|brush|toothpaste|floss|syrup|liquid|mouthwash|rinse|suspension|solution|drops?|ml)\b/i
 
 function isNonMealItem(form?: string, dosage?: string): boolean {
   const src = `${form || ''} ${dosage || ''}`.trim()
@@ -124,39 +125,40 @@ function isNoDurationItem(form?: string, dosage?: string): boolean {
 }
 
 function calculatePrescriptionQuantity(
-  formOrDosage: string | undefined,
+  form: string | undefined,
+  dosage: string | undefined,
   duration: string | undefined,
   instructions: string | undefined
 ): number {
-  // 1. Duration in days (e.g. '5 days' -> 5, '1 day' -> 1)
+  const combinedSource = `${form || ''} ${dosage || ''}`.trim()
+  if (combinedSource && NON_MULTIPLIED_QTY_FORM_REGEX.test(combinedSource)) {
+    return 1
+  }
+
+  // 1. Duration in days (e.g. '20 days' -> 20, '1 day' -> 1)
   const daysMatch = duration?.match(/(\d+)/)
   const days = daysMatch ? parseInt(daysMatch[1], 10) : 1
 
-  // 2. Doses per day from instructions
+  // 2. Doses per day from meal instructions (e.g. After Lunch + After Dinner = 2)
   const instList = instructions
     ? instructions.split(',').map(s => s.trim()).filter(Boolean)
     : []
 
-  // Non-SOS meal instructions represent daily dosage frequency
   const mealDoses = instList.filter(i => !i.includes('SOS'))
   const dosesPerDay = mealDoses.length > 0 ? mealDoses.length : 1
 
-  // Liquids/bottles (Syrup, Liquid, Mouthwash) & non-pill forms default to 1 unit
-  if (!formOrDosage || NO_DURATION_AND_MEAL_FORM_REGEX.test(formOrDosage.trim()) || !ORAL_PILL_FORM_REGEX.test(formOrDosage.trim())) {
-    return 1
-  }
-
-  // 3. Units per dose (for countable tablets/capsules)
+  // 3. Units per dose (only match explicit pill counts like "2" or "2 Tablets", never strengths like "425mg")
+  const doseText = (dosage || form || '').trim()
   let unitsPerDose = 1
-  if (formOrDosage) {
-    if (formOrDosage.includes('½') || formOrDosage.includes('0.5')) {
+  if (doseText) {
+    if (/(?:^|\s)(?:½|0\.5)(?:\s|$)/.test(doseText)) {
       unitsPerDose = 0.5
-    } else if (formOrDosage.includes('1½') || formOrDosage.includes('1.5')) {
+    } else if (/(?:^|\s)(?:1½|1\.5)(?:\s|$)/.test(doseText)) {
       unitsPerDose = 1.5
     } else {
-      const numMatch = formOrDosage.match(/^(\d+)/)
-      if (numMatch) {
-        unitsPerDose = parseInt(numMatch[1], 10)
+      const explicitUnitMatch = doseText.match(/^(\d+)\s*(?:tab|tablet|tablets|cap|capsule|capsules|sachet|unit|units)?$/i)
+      if (explicitUnitMatch) {
+        unitsPerDose = parseInt(explicitUnitMatch[1], 10)
       }
     }
   }
@@ -226,7 +228,7 @@ function RxRow({
     }
 
     // Auto-calculate quantity based on days and instructions
-    const newQty = calculatePrescriptionQuantity(item.form || item.dosage, item.duration, joined)
+    const newQty = calculatePrescriptionQuantity(item.form, item.dosage, item.duration, joined)
 
     if (onUpdateFields) {
       onUpdateFields(item.id, {
@@ -245,7 +247,7 @@ function RxRow({
   const hideDuration = isNoDurationItem(item.form, item.dosage)
 
   const handleDurationChange = (newDuration: string) => {
-    const newQty = calculatePrescriptionQuantity(item.form || item.dosage, newDuration, item.instructions)
+    const newQty = calculatePrescriptionQuantity(item.form, item.dosage, newDuration, item.instructions)
     if (onUpdateFields) {
       onUpdateFields(item.id, { duration: newDuration, quantity: newQty })
     } else {
@@ -1162,7 +1164,7 @@ export function DoctorWorkspacePage() {
     const initialDosage = (med.form || '').trim() || 'Tablet'
     const initialDuration = isNoDurationItem(med.form, initialDosage) ? '' : '5 days'
     const initialInstructions = ''
-    const initialQty = calculatePrescriptionQuantity(med.form || initialDosage, initialDuration, initialInstructions)
+    const initialQty = calculatePrescriptionQuantity(med.form, initialDosage, initialDuration, initialInstructions)
 
     const newItem: PrescriptionLineItem = {
       id: med.id,

@@ -74,3 +74,60 @@ export function deriveInvoicePaymentLabel(
   }
   return 'Unpaid';
 }
+
+export function calculatePendingVisitBalance(pv: {
+  amountDue?: number | null;
+  consultationFee?: number | null;
+  treatmentFee?: number | null;
+  medicineCost?: number | null;
+  discount?: number | null;
+  status?: string | null;
+  payments?: Array<{ amount?: number | null; status?: string | null }> | null;
+}): number {
+  const validPayments = (pv.payments || []).filter(
+    (p) => !p.status || p.status === 'Paid' || p.status === 'Completed'
+  );
+  const pvPaid = validPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  if (pvPaid <= 0 && !['READY_FOR_PAYMENT', 'READY_FOR_RECEPTION'].includes(pv.status || '')) {
+    return 0;
+  }
+  const pvGross = (pv.consultationFee || 0) + (pv.treatmentFee || 0) + (pv.medicineCost || 0);
+  const pvNet = Math.max(0, pvGross - (pv.discount || 0));
+  const pvExpected = pv.amountDue != null && pv.amountDue > 0 ? Math.round(pv.amountDue) : Math.round(pvNet);
+  const pvBal = Math.max(0, pvExpected - Math.round(pvPaid));
+  return pvBal >= 1 ? pvBal : 0;
+}
+
+export async function getPatientPreviousPendingBalance(
+  tx: any,
+  patientId: string,
+  excludeVisitId: string
+): Promise<number> {
+  const otherVisits = await tx.visit.findMany({
+    where: {
+      patientId,
+      id: { not: excludeVisitId },
+      status: { notIn: ['CANCELLED', 'COMPLETED'] },
+      paymentOwner: { not: 'DOCTOR' },
+    },
+    include: { payments: true },
+    orderBy: { createdAt: 'asc' },
+  });
+
+  let totalBalance = 0;
+  for (const pv of otherVisits) {
+    totalBalance += calculatePendingVisitBalance(pv);
+  }
+  return totalBalance;
+}
+
+export async function hasPaymentCollectedDuringVisit(tx: any, visitId: string): Promise<boolean> {
+  const count = await tx.payment.count({
+    where: {
+      collectedDuringVisitId: visitId,
+      status: { in: ['Paid', 'Completed'] },
+      amount: { gt: 0 },
+    },
+  });
+  return count > 0;
+}

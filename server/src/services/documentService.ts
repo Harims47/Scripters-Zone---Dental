@@ -803,7 +803,7 @@ export const generateReceiptPDF = (data: ReceiptData): Promise<Buffer> => {
     // Document Title Banner with Dynamic Badge
     currentY = renderDocumentTitle(
       doc,
-      'OFFICIAL PAYMENT RECEIPT',
+      'PAYMENT RECEIPT',
       undefined,
       { text: badgeText, color: badgeColor, bg: badgeBg },
       currentY,

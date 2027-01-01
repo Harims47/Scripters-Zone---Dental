@@ -254,6 +254,9 @@ export function PatientCompleteHistory({
                 <span className="flex items-center gap-1 font-medium">
                   <Phone className="w-3.5 h-3.5 text-slate-400" />
                   {patient.phone}
+                  {patient.alternatePhone && (
+                    <span className="text-slate-500 font-normal">• Alt: {patient.alternatePhone}</span>
+                  )}
                 </span>
                 <span className="flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-slate-400" />

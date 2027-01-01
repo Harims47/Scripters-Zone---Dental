@@ -761,6 +761,16 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       if (updatedVisitsList.length > 0) {
         const updatedMap = new Map<string, Visit>(updatedVisitsList.map(v => [v.id, v]));
         setVisits(prev => prev.map(v => updatedMap.get(v.id) || v));
+        const updatedPatient = (updatedVisitsList as any[]).find(v => v?.patient)?.patient as Patient | undefined;
+        if (updatedPatient?.id) {
+          setPatients(prev =>
+            prev.map(p =>
+              p.id === updatedPatient.id
+                ? { ...p, alternatePhone: updatedPatient.alternatePhone ?? p.alternatePhone }
+                : p
+            )
+          );
+        }
         setQueue(prev =>
           prev.map(q => {
             const uv = updatedMap.get(q.visitId);

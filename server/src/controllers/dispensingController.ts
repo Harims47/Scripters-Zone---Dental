@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
+import { getPatientPreviousPendingBalance, hasPaymentCollectedDuringVisit } from '../utils/paymentStatusHelper';
 
 export const getPendingDispensing = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -138,7 +139,16 @@ export const completeDispensing = async (req: Request, res: Response, next: Next
       const totalPaid = visit.payments?.reduce((sum: number, p: any) => sum + p.amount, 0) || 0;
       const discount = visit.discount || 0;
       const finalAmountDue = Math.max(0, Math.round((visit.consultationFee || 0) + (visit.treatmentFee || 0) + medicineCost - discount));
-      const isFullyPaid = visit.paymentOwner === 'DOCTOR' || (totalPaid >= finalAmountDue);
+      const hasOwnBalanceDue = finalAmountDue > totalPaid;
+      let hasUncollectedPreviousBalance = false;
+      if (visit.paymentOwner !== 'DOCTOR' && !hasOwnBalanceDue) {
+        const [previousPendingBalance, paidDuringVisit] = await Promise.all([
+          getPatientPreviousPendingBalance(tx, visit.patientId, visit.id),
+          hasPaymentCollectedDuringVisit(tx, visit.id),
+        ]);
+        hasUncollectedPreviousBalance = previousPendingBalance > 0 && !paidDuringVisit;
+      }
+      const isFullyPaid = visit.paymentOwner === 'DOCTOR' || (!hasOwnBalanceDue && !hasUncollectedPreviousBalance);
 
       const nextStatus = isFullyPaid ? 'COMPLETED' : 'READY_FOR_PAYMENT';
       const updatedVisit = await tx.visit.update({

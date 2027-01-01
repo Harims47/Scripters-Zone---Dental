@@ -338,6 +338,18 @@ export function PatientsPage() {
 
   const columns: ColumnDef<Patient>[] = [
     {
+      accessorKey: "id",
+      header: "Patient ID",
+      cell: ({ row }) => (
+        <span
+          className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-mono text-xs font-semibold"
+          title={row.original.id}
+        >
+          {row.original.id.split('-')[0].toUpperCase()}
+        </span>
+      )
+    },
+    {
       accessorKey: "name",
       header: "Patient",
       cell: ({ row }) => (

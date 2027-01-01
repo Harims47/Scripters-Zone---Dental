@@ -1,5 +1,45 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
+import { resolvePatientAlternatePhone } from '../utils/paymentNotesHelper';
+
+const ALT_PHONE_PAYMENT_INCLUDE = {
+  payments: {
+    where: { notes: { contains: 'Alt Phone:' } },
+    select: { notes: true, createdAt: true },
+    orderBy: { createdAt: 'desc' as const },
+    take: 1
+  }
+};
+
+function buildPatientWhere(search?: string, gender?: string) {
+  const where: any = {};
+  if (gender && gender !== 'all') {
+    where.gender = gender;
+  }
+  if (search) {
+    where.OR = [
+      { name: { contains: search } },
+      { phone: { contains: search } },
+      { alternatePhone: { contains: search } },
+      { payments: { some: { notes: { contains: search } } } },
+      { id: { contains: search } }
+    ];
+  }
+  return where;
+}
+
+function formatPatientWithAltPhone<
+  T extends { alternatePhone?: string | null; payments?: Array<{ notes?: string | null }> }
+>(patient: T): Omit<T, 'payments'> & { alternatePhone: string | null } {
+  const { payments, ...rest } = patient;
+  return {
+    ...rest,
+    alternatePhone: resolvePatientAlternatePhone({
+      alternatePhone: patient.alternatePhone,
+      payments
+    })
+  };
+}
 
 export const getPatients = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -10,22 +50,12 @@ export const getPatients = async (req: Request, res: Response, next: NextFunctio
     const gender = req.query.gender as string;
     const skip = isAll ? undefined : (page - 1) * (limit as number);
 
-    const where: any = {};
-    if (gender && gender !== 'all') {
-      where.gender = gender;
-    }
-    if (search) {
-      where.OR = [
-        { name: { contains: search } },
-        { phone: { contains: search } },
-        { alternatePhone: { contains: search } },
-        { id: { contains: search } }
-      ];
-    }
+    const where = buildPatientWhere(search, gender);
 
     const [patients, totalRecords] = await Promise.all([
       prisma.patient.findMany({
         where,
+        include: ALT_PHONE_PAYMENT_INCLUDE,
         ...(skip !== undefined ? { skip } : {}),
         ...(limit !== undefined ? { take: limit } : {}),
         orderBy: { createdAt: 'desc' }
@@ -34,7 +64,7 @@ export const getPatients = async (req: Request, res: Response, next: NextFunctio
     ]);
 
     return res.json({
-      data: patients,
+      data: patients.map(formatPatientWithAltPhone),
       meta: {
         currentPage: page,
         pageSize: limit ?? totalRecords,
@@ -51,12 +81,13 @@ export const getPatientById = async (req: Request, res: Response, next: NextFunc
   try {
     const id = req.params.id as string;
     const patient = await prisma.patient.findUnique({
-      where: { id }
+      where: { id },
+      include: ALT_PHONE_PAYMENT_INCLUDE
     });
     if (!patient) {
       return res.status(404).json({ error: 'Patient not found' });
     }
-    return res.json(patient);
+    return res.json(formatPatientWithAltPhone(patient));
   } catch (error) {
     next(error);
   }
@@ -256,23 +287,14 @@ export const exportPatients = async (req: Request, res: Response, next: NextFunc
     const gender = req.query.gender as string;
     const format = req.query.format as string;
 
-    const where: any = {};
-    if (gender && gender !== 'all') {
-      where.gender = gender;
-    }
-    if (search) {
-      where.OR = [
-        { name: { contains: search } },
-        { phone: { contains: search } },
-        { alternatePhone: { contains: search } },
-        { id: { contains: search } }
-      ];
-    }
+    const where = buildPatientWhere(search, gender);
 
-    const patients = await prisma.patient.findMany({
+    const rawPatients = await prisma.patient.findMany({
       where,
+      include: ALT_PHONE_PAYMENT_INCLUDE,
       orderBy: { createdAt: 'desc' }
     });
+    const patients = rawPatients.map(formatPatientWithAltPhone);
 
     const columns: ExportColumn[] = [
       { key: 'id', label: 'Patient ID' },

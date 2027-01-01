@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../db';
 import { getEffectiveVisitTimestamp } from '../utils/visitDateHelper';
 import { formatDateDMY } from '../services/pdf/clinicBranding';
+import { extractAltPhoneFromNotes } from '../utils/paymentNotesHelper';
 
 export const getPayments = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -224,6 +225,15 @@ export const createPayment = async (req: Request, res: Response, next: NextFunct
         if (trimmedNotes.toLowerCase().startsWith('other:') && !trimmedNotes.slice(6).trim()) {
           throw { status: 400, message: 'Please provide an explanation when selecting Other.' };
         }
+      }
+
+      // Persist alternative phone number given during partial payment onto the patient record
+      const extractedAltPhone = extractAltPhoneFromNotes(notes);
+      if (extractedAltPhone && visit.patient?.alternatePhone !== extractedAltPhone) {
+        await tx.patient.update({
+          where: { id: visit.patientId },
+          data: { alternatePhone: extractedAltPhone }
+        });
       }
 
       let remainingToAllocate = amount;
